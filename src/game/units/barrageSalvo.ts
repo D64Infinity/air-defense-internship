@@ -12,13 +12,20 @@ export const BARRAGE_CONFIG = {
   warningDuration: 2.0, // время предварительного мигания ограничительных лучей (сек)
   warningBlinkRate: 3.5, // частота пульсации предупреждающих точек (Гц)
   warningDotStep: 15, // шаг между точками вдоль радиусов сектора (px)
-  rocketCount: 16, // количество заградительных ракет в залпе
+  rocketCount: 16, // количество заградительных ракет основного эшелона
+  edgeRocketCount: 7, // дополнительные кромковые шашки для засвета внешнего пояса
+  coreTravelDistMin: 95, // мин. глубина пролёта основных ракет (px)
+  coreTravelDistMaxFactor: 0.82, // макс. глубина основных ракет относительно radarRadius
+  edgeTravelDistMin: 32, // мин. глубина кромковых шашек (взрыв у края радара, px)
+  edgeTravelDistMax: 88, // макс. глубина кромковых шашек (px)
   rocketSpawnSpread: 1.0, // временной разброс пуска ракет (сек)
   rocketSpeedMin: 125, // мин. скорость ракеты (px/сек)
   rocketSpeedMax: 195, // макс. скорость ракеты (px/сек)
   trailMaxLife: 0.22, // время угасания инверсионного следа ракеты (сек)
-  flareCountMin: 4, // мин. количество фаеров на один воздушный разрыв
-  flareCountMax: 7, // макс. количество фаеров на один воздушный разрыв
+  flareCountMin: 4, // мин. количество фаеров на один основной разрыв
+  flareCountMax: 7, // макс. количество фаеров на один основной разрыв
+  edgeFlareCountMin: 3, // фаеры на кромковую шашку (щадящая нагрузка)
+  edgeFlareCountMax: 4,
   flareLifeMin: 2.4, // мин. время горения фаера (сек)
   flareLifeMax: 4.2, // макс. время горения фаера (сек)
   flareTracerLenMin: 4, // мин. длина трассера при медленном дрейфе вниз (px)
@@ -45,6 +52,7 @@ interface BarrageRocket {
   spawnDelay: number;
   isLaunched: boolean;
   isDetonated: boolean;
+  isEdge?: boolean;
   x: number;
   y: number;
   vx: number;
@@ -128,6 +136,53 @@ export function createBarrageSalvoManager(): BarrageSalvoManager {
     flashes.length = 0;
   };
 
+  const spawnBarrageWave = (
+    count: number,
+    minTravel: number,
+    maxTravel: number,
+    isEdge: boolean,
+  ): void => {
+    const sectorStep = (warningAngle2 - warningAngle1) / Math.max(1, count);
+    for (let i = 0; i < count; i++) {
+      // Стратифицированный азимут по дуге 180° — накрывает весь полукруг без проплешин
+      const angle =
+        warningAngle1 + (i + Phaser.Math.FloatBetween(0.15, 0.85)) * sectorStep;
+      const spawnX =
+        GAME_CONFIG.radarX + Math.cos(angle) * (GAME_CONFIG.radarRadius * 0.98);
+      const spawnY =
+        GAME_CONFIG.radarY + Math.sin(angle) * (GAME_CONFIG.radarRadius * 0.98);
+
+      // Вектор полёта внутрь сектора с небольшим угловым разбросом
+      const baseInwardAngle = Math.atan2(
+        GAME_CONFIG.radarY - spawnY,
+        GAME_CONFIG.radarX - spawnX,
+      );
+      const heading = baseInwardAngle + Phaser.Math.FloatBetween(-0.22, 0.22);
+      const speed = Phaser.Math.FloatBetween(
+        BARRAGE_CONFIG.rocketSpeedMin,
+        BARRAGE_CONFIG.rocketSpeedMax,
+      );
+
+      const travelDist = Phaser.Math.FloatBetween(minTravel, maxTravel);
+      const fuseTimer = travelDist / speed;
+
+      rockets.push({
+        spawnDelay: Phaser.Math.FloatBetween(0, BARRAGE_CONFIG.rocketSpawnSpread),
+        isLaunched: false,
+        isDetonated: false,
+        isEdge,
+        x: spawnX,
+        y: spawnY,
+        vx: Math.cos(heading) * speed,
+        vy: Math.sin(heading) * speed,
+        heading,
+        speed,
+        fuseTimer,
+        trail: [],
+      });
+    }
+  };
+
   /**
    * Инициализация залпа в полусекторе 180 градусов
    */
@@ -146,36 +201,21 @@ export function createBarrageSalvoManager(): BarrageSalvoManager {
     warningAngle1 = centerAngle - Math.PI / 2;
     warningAngle2 = centerAngle + Math.PI / 2;
 
-    // Формируем эшелон из 16 ракет
-    for (let i = 0; i < BARRAGE_CONFIG.rocketCount; i++) {
-      // Случайный азимут на дуге 180°
-      const angle = Phaser.Math.FloatBetween(warningAngle1, warningAngle2);
-      const spawnX = GAME_CONFIG.radarX + Math.cos(angle) * (GAME_CONFIG.radarRadius * 0.98);
-      const spawnY = GAME_CONFIG.radarY + Math.sin(angle) * (GAME_CONFIG.radarRadius * 0.98);
+    // 1. Основной эшелон (16 ракет в среднюю и внутреннюю зоны)
+    spawnBarrageWave(
+      BARRAGE_CONFIG.rocketCount,
+      BARRAGE_CONFIG.coreTravelDistMin,
+      GAME_CONFIG.radarRadius * BARRAGE_CONFIG.coreTravelDistMaxFactor,
+      false,
+    );
 
-      // Вектор полёта внутрь сектора с небольшим угловым разбросом
-      const baseInwardAngle = Math.atan2(GAME_CONFIG.radarY - spawnY, GAME_CONFIG.radarX - spawnX);
-      const heading = baseInwardAngle + Phaser.Math.FloatBetween(-0.25, 0.25);
-      const speed = Phaser.Math.FloatBetween(BARRAGE_CONFIG.rocketSpeedMin, BARRAGE_CONFIG.rocketSpeedMax);
-
-      // Дистанция полёта до воздушного подрыва (разлёт по всей глубине радара)
-      const travelDist = Phaser.Math.FloatBetween(65, GAME_CONFIG.radarRadius * 0.82);
-      const fuseTimer = travelDist / speed;
-
-      rockets.push({
-        spawnDelay: Phaser.Math.FloatBetween(0, BARRAGE_CONFIG.rocketSpawnSpread),
-        isLaunched: false,
-        isDetonated: false,
-        x: spawnX,
-        y: spawnY,
-        vx: Math.cos(heading) * speed,
-        vy: Math.sin(heading) * speed,
-        heading,
-        speed,
-        fuseTimer,
-        trail: [],
-      });
-    }
+    // 2. Кромковые осветительные шашки (7 шт., равномерный засвет внешнего пояса)
+    spawnBarrageWave(
+      BARRAGE_CONFIG.edgeRocketCount,
+      BARRAGE_CONFIG.edgeTravelDistMin,
+      BARRAGE_CONFIG.edgeTravelDistMax,
+      true,
+    );
   };
 
   const update = (
@@ -256,7 +296,13 @@ export function createBarrageSalvoManager(): BarrageSalvoManager {
         playAirburst?.(pan);
 
         // Генерация пучка горящих фаеров
-        const count = Phaser.Math.Between(BARRAGE_CONFIG.flareCountMin, BARRAGE_CONFIG.flareCountMax);
+        const minFlares = r.isEdge
+          ? BARRAGE_CONFIG.edgeFlareCountMin
+          : BARRAGE_CONFIG.flareCountMin;
+        const maxFlares = r.isEdge
+          ? BARRAGE_CONFIG.edgeFlareCountMax
+          : BARRAGE_CONFIG.flareCountMax;
+        const count = Phaser.Math.Between(minFlares, maxFlares);
         for (let f = 0; f < count; f++) {
           const flareAngle = Phaser.Math.FloatBetween(0, Math.PI * 2);
           const flareSpeed = Phaser.Math.FloatBetween(22, 65);
