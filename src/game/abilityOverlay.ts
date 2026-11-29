@@ -1,6 +1,15 @@
 import Phaser from 'phaser';
 import { GAME_CONFIG } from './gameConfig';
-import type { AbilityDefinition, AbilityId } from './abilities';
+import { ABILITY_CONFIG, type AbilityDefinition, type AbilityId } from './abilities';
+
+const formatWavesDuration = (waves: number): string => {
+  const mod100 = waves % 100;
+  const mod10 = waves % 10;
+  if (mod100 >= 11 && mod100 <= 14) return `${waves} ВОЛН`;
+  if (mod10 === 1) return `${waves} ВОЛНУ`;
+  if (mod10 >= 2 && mod10 <= 4) return `${waves} ВОЛНЫ`;
+  return `${waves} ВОЛН`;
+};
 
 /**
  * Конфигурация угловой кнопки активной способности в правом нижнем углу корпуса радара
@@ -306,7 +315,9 @@ export function createAbilityButtonWidget(
     );
     tooltipTitle.setColor(ability ? accentHex : '#94a3b8');
     tooltipDesc.setText(
-      ability ? ability.tooltipDesc : 'ОТКРОЕТСЯ НА 3-Й ВОЛНЕ',
+      ability
+        ? ability.tooltipDesc
+        : `ОТКРОЕТСЯ НА ${ABILITY_CONFIG.firstUnlockWave}-Й ВОЛНЕ`,
     );
 
     const tipW = Math.max(tooltipTitle.width, tooltipDesc.width) + 28;
@@ -548,12 +559,13 @@ export function createAbilityDraftOverlay(
   ) => {
     currentChoices = choices;
     headerText.setText(`[ АРСЕНАЛ • ВОЛНА ${wave} ]`);
+    const wavesPhrase = formatWavesDuration(ABILITY_CONFIG.intervalWaves);
     subHeaderText.setText(
       replacedAbility
-        ? `ЗАМЕНА «${replacedAbility.title}» НА СЛЕДУЮЩИЕ 3 ВОЛНЫ`
+        ? `ЗАМЕНА «${replacedAbility.title}» НА СЛЕДУЮЩИЕ ${wavesPhrase}`
         : GAME_CONFIG.isMobile
-          ? 'НА 3 ВОЛНЫ • ЗАПУСК КНОПКОЙ В УГЛУ'
-          : 'НА 3 ВОЛНЫ • ЗАПУСК: ПРОБЕЛ ИЛИ КНОПКА В УГЛУ',
+          ? `НА ${wavesPhrase} • ЗАПУСК КНОПКОЙ В УГЛУ`
+          : `НА ${wavesPhrase} • ЗАПУСК: ПРОБЕЛ ИЛИ КНОПКА В УГЛУ`,
     );
 
     choices.forEach((def, idx) => {

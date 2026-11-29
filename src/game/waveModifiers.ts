@@ -47,6 +47,36 @@ export interface ActiveWaveModifier extends WaveModifierDefinition {
 }
 
 /**
+ * Параметры баланса отдельных правил волны (источник истины для логики и описаний)
+ */
+const WAVE_MODIFIER_PARAMS = {
+  allyConvoySpawnIntervalMult: 0.78,
+  reverseSweepBeamSpeedMult: 1.35,
+  radioSilenceAmmoCost: 90,
+  radioSilenceCreditsMult: 1.25,
+  blindSectorCreditsMult: 1.15,
+  afterburnerSpeedMult: 1.25,
+  afterburnerSpawnIntervalMult: 1.12,
+  reconHuntExtraFlights: 2,
+} as const;
+
+const toBonusPct = (multiplier: number): number => Math.round((multiplier - 1) * 100);
+
+const reverseBeamPct = toBonusPct(WAVE_MODIFIER_PARAMS.reverseSweepBeamSpeedMult);
+const radioCreditsPct = toBonusPct(WAVE_MODIFIER_PARAMS.radioSilenceCreditsMult);
+const blindSectorDeg = Math.round(
+  Phaser.Math.RadToDeg(WAVE_MODIFIERS_CONFIG.blindSectorSpanRad),
+);
+const afterburnerSpeedPct = toBonusPct(WAVE_MODIFIER_PARAMS.afterburnerSpeedMult);
+const afterburnerIntervalPct = toBonusPct(
+  WAVE_MODIFIER_PARAMS.afterburnerSpawnIntervalMult,
+);
+const reconFlightsLabel =
+  WAVE_MODIFIER_PARAMS.reconHuntExtraFlights === 2
+    ? 'ДВОЙНОЙ ВЫЛЕТ'
+    : `${WAVE_MODIFIER_PARAMS.reconHuntExtraFlights} ВЫЛЕТА`;
+
+/**
  * Каталог правил волн: каждое меняет ощущения от игры и требует своей тактики
  */
 export const WAVE_MODIFIER_DEFS: readonly WaveModifierDefinition[] = [
@@ -60,69 +90,68 @@ export const WAVE_MODIFIER_DEFS: readonly WaveModifierDefinition[] = [
     accentColor: '#4ade80',
     borderColor: 0x22c55e,
     typeWeightsOverride: { friend: 52, bomber: 22, missile: 16, decoy: 10 },
-    spawnIntervalMultiplier: 0.78,
+    spawnIntervalMultiplier: WAVE_MODIFIER_PARAMS.allyConvoySpawnIntervalMult,
   },
   {
     id: 'reverse_sweep',
     minWave: 2,
     title: 'ОБРАТНАЯ РАЗВЁРТКА',
     shortLabel: 'РЕВЕРС',
-    subtitle: 'РЕВЕРС ЛУЧА РЛС ПРОТИВ ЧАСОВОЙ • СКОРОСТЬ +35%',
-    hudTag: 'ПРАВИЛО: ОБРАТНАЯ РАЗВЁРТКА (ЛУЧ НАЗАД +35%)',
+    subtitle: `РЕВЕРС ЛУЧА РЛС ПРОТИВ ЧАСОВОЙ • СКОРОСТЬ +${reverseBeamPct}%`,
+    hudTag: `ПРАВИЛО: ОБРАТНАЯ РАЗВЁРТКА (ЛУЧ НАЗАД +${reverseBeamPct}%)`,
     accentColor: '#38bdf8',
     borderColor: 0x0284c7,
     beamDirection: -1,
-    beamSpeedMultiplier: 1.35,
+    beamSpeedMultiplier: WAVE_MODIFIER_PARAMS.reverseSweepBeamSpeedMult,
   },
   {
     id: 'radio_silence',
     minWave: 3,
     title: 'РАДИОМОЛЧАНИЕ',
     shortLabel: 'ТИШИНА',
-    subtitle: 'СКАНЕР ОТКЛЮЧЁН • РАКЕТЫ ПО 90 CR • +25% КРЕДИТОВ',
-    hudTag: 'ПРАВИЛО: РАДИОМОЛЧАНИЕ (БЕЗ СКАНА • РАКЕТА 90 CR)',
+    subtitle: `СКАНЕР ОТКЛЮЧЁН • РАКЕТЫ ПО ${WAVE_MODIFIER_PARAMS.radioSilenceAmmoCost} CR • +${radioCreditsPct}% КРЕДИТОВ`,
+    hudTag: `ПРАВИЛО: РАДИОМОЛЧАНИЕ (БЕЗ СКАНА • РАКЕТА ${WAVE_MODIFIER_PARAMS.radioSilenceAmmoCost} CR)`,
     accentColor: '#facc15',
     borderColor: 0xeab308,
     scanDisabled: true,
-    interceptorCostOverride: 90,
-    creditsMultiplier: 1.25,
+    interceptorCostOverride: WAVE_MODIFIER_PARAMS.radioSilenceAmmoCost,
+    creditsMultiplier: WAVE_MODIFIER_PARAMS.radioSilenceCreditsMult,
   },
   {
     id: 'blind_sector',
     minWave: 3,
     title: 'МЁРТВЫЙ СЕКТОР',
     shortLabel: 'СЕКТОР',
-    subtitle: 'КВАДРАНТ 90° В ПОМЕХАХ • ТУСКЛАЯ ЗАСВЕТКА ЦЕЛЕЙ',
-    hudTag: 'ПРАВИЛО: МЁРТВЫЙ СЕКТОР (ПОМЕХИ В КВАДРАНТЕ 90°)',
+    subtitle: `КВАДРАНТ ${blindSectorDeg}° В ПОМЕХАХ • ТУСКЛАЯ ЗАСВЕТКА ЦЕЛЕЙ`,
+    hudTag: `ПРАВИЛО: МЁРТВЫЙ СЕКТОР (ПОМЕХИ В КВАДРАНТЕ ${blindSectorDeg}°)`,
     accentColor: '#f97316',
     borderColor: 0xea580c,
     hasBlindSector: true,
-    creditsMultiplier: 1.15,
+    creditsMultiplier: WAVE_MODIFIER_PARAMS.blindSectorCreditsMult,
   },
   {
     id: 'afterburner_raid',
     minWave: 3,
     title: 'ФОРСАЖНЫЙ НАЛЁТ',
     shortLabel: 'ФОРСАЖ',
-    subtitle: 'СКОРОСТЬ ЦЕЛЕЙ +25% • +35% КРЕДИТОВ ЗА ПЕРЕХВАТ',
-    hudTag: 'ПРАВИЛО: ФОРСАЖ (+25% СКОРОСТЬ • +35% CR)',
+    subtitle: `СКОРОСТЬ ЦЕЛЕЙ +${afterburnerSpeedPct}% • ИНТЕРВАЛ СПАВНА +${afterburnerIntervalPct}%`,
+    hudTag: `ПРАВИЛО: ФОРСАЖ (+${afterburnerSpeedPct}% СКОРОСТЬ • +${afterburnerIntervalPct}% ИНТЕРВАЛ)`,
     accentColor: '#f87171',
     borderColor: 0xef4444,
-    targetSpeedMultiplier: 1.25,
-    spawnIntervalMultiplier: 1.12,
-    creditsMultiplier: 1.35,
+    targetSpeedMultiplier: WAVE_MODIFIER_PARAMS.afterburnerSpeedMult,
+    spawnIntervalMultiplier: WAVE_MODIFIER_PARAMS.afterburnerSpawnIntervalMult,
   },
   {
     id: 'recon_hunt',
     minWave: 4,
     title: 'ВОЗДУШНАЯ РАЗВЕДКА',
     shortLabel: 'СОКОЛ',
-    subtitle: 'ДВОЙНОЙ ВЫЛЕТ РАЗВЕДЧИКА «СОКОЛ» • СКОРОСТНЫЕ ЦЕЛИ',
-    hudTag: 'ПРАВИЛО: РАЗВЕДКА (ДВОЙНОЙ ВЫЛЕТ «СОКОЛА»)',
+    subtitle: `${reconFlightsLabel} РАЗВЕДЧИКА «СОКОЛ» • СКОРОСТНЫЕ ЦЕЛИ`,
+    hudTag: `ПРАВИЛО: РАЗВЕДКА (${reconFlightsLabel} «СОКОЛА»)`,
     accentColor: '#67e8f9',
     borderColor: 0x06b6d4,
     typeWeightsOverride: { missile: 42, decoy: 24, bomber: 20, friend: 14 },
-    extraReconFlights: 2,
+    extraReconFlights: WAVE_MODIFIER_PARAMS.reconHuntExtraFlights,
   },
 ];
 

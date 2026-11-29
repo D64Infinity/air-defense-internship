@@ -107,6 +107,15 @@ interface CrtNoiseSpeck {
   maxAlpha: number;
 }
 
+/**
+ * Затухающий след прошлого положения цели от предыдущего прохода луча
+ */
+interface PhosphorEcho {
+  x: number;
+  y: number;
+  age: number;
+}
+
 export const RADAR_VISUAL_CONFIG = {
   diagonalAlpha: 0.08,
   diagonalDashLen: 5,
@@ -121,6 +130,10 @@ export const RADAR_VISUAL_CONFIG = {
   vectorAlpha: 0.78,
   vectorFlowMinPxPerSec: 22,
   vectorFlowSpeedScale: 0.55,
+  echoMaxPoints: 3, // максимум прошлых засечек на одну цель
+  echoLifeSec: 5.2, // время полного угасания следа на люминофоре (сек)
+  echoMaxAlpha: 0.30, // спокойная яркость, не спорящая со свежей меткой
+  echoMinDistFromHead: 5.5, // не рисовать след прямо под актуальной меткой
 } as const;
 
 /**
@@ -185,6 +198,7 @@ export function createRadarRender(
   let currentBeamSpeed = GAME_CONFIG.beamSpeedBase;
   let currentBeamDirection: 1 | -1 = 1;
   const crtSpecks: CrtNoiseSpeck[] = [];
+  let targetEchoes = new WeakMap<GameTarget, PhosphorEcho[]>();
   const twoPi = Math.PI * 2;
 
   // Состояние плавного отображения тактической дуги налёта на границе радара
@@ -236,6 +250,20 @@ export function createRadarRender(
       twoPi;
 
     for (const target of targets) {
+      // Состариваем сохранённое послесвечение цели и удаляем полностью угасшие точки
+      const echoes = targetEchoes.get(target);
+      if (echoes && echoes.length > 0) {
+        let writeIdx = 0;
+        for (let i = 0; i < echoes.length; i++) {
+          const echo = echoes[i];
+          echo.age += dt;
+          if (echo.age < RADAR_VISUAL_CONFIG.echoLifeSec) {
+            echoes[writeIdx++] = echo;
+          }
+        }
+        echoes.length = writeIdx;
+      }
+
       const dx = target.x - GAME_CONFIG.radarX;
       const dy = target.y - GAME_CONFIG.radarY;
       const dist = Math.hypot(dx, dy);
@@ -263,6 +291,24 @@ export function createRadarRender(
           const isFreshSweep = target.alpha < 0.90;
           target.alpha = 1.0;
           if (isFreshSweep) {
+            if (!target.isJammer && !target.isTerrainHugger && !target.isRecon) {
+              let list = targetEchoes.get(target);
+              if (!list) {
+                list = [];
+                targetEchoes.set(target, list);
+              }
+              const latest = list[0];
+              const movedEnough =
+                !latest ||
+                Math.hypot(target.x - latest.x, target.y - latest.y) >=
+                  RADAR_VISUAL_CONFIG.echoMinDistFromHead;
+              if (movedEnough) {
+                list.unshift({ x: target.x, y: target.y, age: 0 });
+                if (list.length > RADAR_VISUAL_CONFIG.echoMaxPoints) {
+                  list.length = RADAR_VISUAL_CONFIG.echoMaxPoints;
+                }
+              }
+            }
             options?.onTargetSwept?.(target);
           }
         }
@@ -327,6 +373,7 @@ export function createRadarRender(
     currentBeamSpeed = GAME_CONFIG.beamSpeedBase;
     currentBeamDirection = 1;
     crtSpecks.length = 0;
+    targetEchoes = new WeakMap<GameTarget, PhosphorEcho[]>();
     arcDisplayState.alpha = 0;
     lastDynamicTime = 0;
     hintLabelText.setVisible(false);
@@ -907,6 +954,35 @@ export function createRadarRender(
           dynamicGraphics.fillCircle(jx, jy, 1.4);
         }
         continue;
+      }
+
+      const echoes = targetEchoes.get(target);
+      if (echoes && echoes.length > 0) {
+        for (let i = echoes.length - 1; i >= 0; i--) {
+          const echo = echoes[i];
+          const lifeRatio = 1 - echo.age / RADAR_VISUAL_CONFIG.echoLifeSec;
+          if (lifeRatio <= 0) continue;
+
+          // Не рисуем след, пока цель ещё не отошла от точки прошлой засечки
+          if (
+            Math.hypot(target.x - echo.x, target.y - echo.y) <
+            RADAR_VISUAL_CONFIG.echoMinDistFromHead
+          ) {
+            continue;
+          }
+
+          const decay = lifeRatio * (0.4 + 0.6 * lifeRatio);
+          const sectorAtten = isPointInBlindSector(mod, echo.x, echo.y) ? 0.35 : 1;
+          const echoAlpha = RADAR_VISUAL_CONFIG.echoMaxAlpha * decay * sectorAtten;
+          if (echoAlpha <= 0.02) continue;
+
+          const coreRadius = Math.max(1.0, 1.8 - i * 0.35);
+          dynamicGraphics.fillStyle(colors.blipHalo, echoAlpha * 0.34);
+          dynamicGraphics.fillCircle(echo.x, echo.y, coreRadius * 2.3);
+
+          dynamicGraphics.fillStyle(colors.blipCore, echoAlpha);
+          dynamicGraphics.fillCircle(echo.x, echo.y, coreRadius);
+        }
       }
 
       const inBlindSector = isPointInBlindSector(mod, target.x, target.y);

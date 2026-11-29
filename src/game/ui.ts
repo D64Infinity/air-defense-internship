@@ -1035,7 +1035,9 @@ export function createArchiveOverlay(
     topHighlightBar.setVisible(hasTop);
     emptyTopText.setVisible(!hasTop);
     if (!hasTop && data.totalShifts > 0) {
-      emptyTopText.setText('// В ТОП-5 ПОПАДАЮТ СМЕНЫ С РЕЗУЛЬТАТОМ ВЫШЕ 0 ОЧКОВ //');
+      emptyTopText.setText(
+        `// В ТОП-${MAX_ARCHIVE_ENTRIES} ПОПАДАЮТ СМЕНЫ С РЕЗУЛЬТАТОМ ВЫШЕ 0 ОЧКОВ //`,
+      );
     } else if (!hasTop) {
       emptyTopText.setText('// ДАННЫЕ ДЕЖУРСТВ ОТСУТСТВУЮТ — ЗАВЕРШИТЕ ХОТЯ БЫ ОДНУ СМЕНУ //');
     }

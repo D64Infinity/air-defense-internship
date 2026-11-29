@@ -22,10 +22,35 @@ export const ABILITY_CONFIG = {
   empJammerSuppressSec: 4.0, // Подавление самолёта РЭБ от ЭМИ (сек)
   fieldDropMissiles: 2, // Бонус ракет от полевого сброса
   fieldDropHeal: 12, // Лечение базы от полевого сброса (HP)
+  charges: {
+    radar_pulse: 4,
+    tactical_stasis: 5,
+    defense_dome: 5,
+    emp_sweep: 4,
+    field_drop: 5,
+  },
   chargeOnThreatKill: 1.0, // Заряд за сбитую угрозу
   chargeOnCorrectMark: 0.5, // Заряд за спасённого союзника / ловушку
   passiveChargePerSec: 0.08, // Медленная фоновая подзарядка в бою
 } as const;
+
+const formatSec = (sec: number): string =>
+  Number.isInteger(sec) ? String(sec) : sec.toFixed(1);
+
+const formatMissilesCount = (count: number): string => {
+  const mod100 = count % 100;
+  const mod10 = count % 10;
+  if (mod100 >= 11 && mod100 <= 14) return `${count} ракет`;
+  if (mod10 === 1) return `${count} ракета`;
+  if (mod10 >= 2 && mod10 <= 4) return `${count} ракеты`;
+  return `${count} ракет`;
+};
+
+const stasisSpeedPct = Math.round(ABILITY_CONFIG.stasisSpeedFactor * 100);
+const stasisSecText = formatSec(ABILITY_CONFIG.stasisDurationSec);
+const domeSecText = formatSec(ABILITY_CONFIG.domeDurationSec);
+const empSecText = formatSec(ABILITY_CONFIG.empJammerSuppressSec);
+const fieldMissilesText = formatMissilesCount(ABILITY_CONFIG.fieldDropMissiles);
 
 export interface AbilityDefinition {
   readonly id: AbilityId;
@@ -49,8 +74,8 @@ export const ABILITY_DEFS: readonly AbilityDefinition[] = [
     shortLabel: 'ИМПУЛЬС',
     subtitle: 'Раскрывает все цели\nна радаре и выводит\n«Стрижа» из тени',
     tooltipDesc: 'РАСКРЫВАЕТ ВСЕ ЦЕЛИ И ТЕНЬ ПМВ',
-    chargeTierLabel: 'ЗАРЯД: 4',
-    chargeNeeded: 4,
+    chargeTierLabel: `ЗАРЯД: ${ABILITY_CONFIG.charges.radar_pulse}`,
+    chargeNeeded: ABILITY_CONFIG.charges.radar_pulse,
     accentColor: '#38bdf8',
     borderColor: 0x0284c7,
   },
@@ -58,10 +83,10 @@ export const ABILITY_DEFS: readonly AbilityDefinition[] = [
     id: 'tactical_stasis',
     title: 'КРИО-СТАЗИС',
     shortLabel: 'СТАЗИС',
-    subtitle: 'Замедляет цели до 30%\nна 4.5 сек. Луч и ракеты\nлетят как обычно',
-    tooltipDesc: 'ЦЕЛИ НА 30% СКОРОСТИ (4.5 СЕК)',
-    chargeTierLabel: 'ЗАРЯД: 5',
-    chargeNeeded: 5,
+    subtitle: `Замедляет цели до ${stasisSpeedPct}%\nна ${stasisSecText} сек. Луч и ракеты\nлетят как обычно`,
+    tooltipDesc: `ЦЕЛИ НА ${stasisSpeedPct}% СКОРОСТИ (${stasisSecText} СЕК)`,
+    chargeTierLabel: `ЗАРЯД: ${ABILITY_CONFIG.charges.tactical_stasis}`,
+    chargeNeeded: ABILITY_CONFIG.charges.tactical_stasis,
     accentColor: '#67e8f9',
     borderColor: 0x06b6d4,
   },
@@ -69,10 +94,10 @@ export const ABILITY_DEFS: readonly AbilityDefinition[] = [
     id: 'defense_dome',
     title: 'КУПОЛ ПВО',
     shortLabel: 'КУПОЛ',
-    subtitle: 'Барьер на 6 сек у базы:\nсбивает врагов вблизи,\nсвоих пропускает',
-    tooltipDesc: 'ЩИТ ВОКРУГ БАЗЫ НА 6 СЕК',
-    chargeTierLabel: 'ЗАРЯД: 5',
-    chargeNeeded: 5,
+    subtitle: `Барьер на ${domeSecText} сек у базы:\nсбивает врагов вблизи,\nсвоих пропускает`,
+    tooltipDesc: `ЩИТ ВОКРУГ БАЗЫ НА ${domeSecText} СЕК`,
+    chargeTierLabel: `ЗАРЯД: ${ABILITY_CONFIG.charges.defense_dome}`,
+    chargeNeeded: ABILITY_CONFIG.charges.defense_dome,
     accentColor: '#facc15',
     borderColor: 0xeab308,
   },
@@ -80,10 +105,10 @@ export const ABILITY_DEFS: readonly AbilityDefinition[] = [
     id: 'emp_sweep',
     title: 'ЭМИ-ЗАЧИСТКА',
     shortLabel: 'ЭМИ',
-    subtitle: 'Снимает все ловушки\nи на 4 сек глушит\nпомехи РЭБ',
-    tooltipDesc: 'УБИРАЕТ ЛОВУШКИ И ГЛУШИТ РЭБ (4 СЕК)',
-    chargeTierLabel: 'ЗАРЯД: 4',
-    chargeNeeded: 4,
+    subtitle: `Снимает все ловушки\nи на ${empSecText} сек глушит\nпомехи РЭБ`,
+    tooltipDesc: `УБИРАЕТ ЛОВУШКИ И ГЛУШИТ РЭБ (${empSecText} СЕК)`,
+    chargeTierLabel: `ЗАРЯД: ${ABILITY_CONFIG.charges.emp_sweep}`,
+    chargeNeeded: ABILITY_CONFIG.charges.emp_sweep,
     accentColor: '#c084fc',
     borderColor: 0xa855f7,
   },
@@ -91,10 +116,10 @@ export const ABILITY_DEFS: readonly AbilityDefinition[] = [
     id: 'field_drop',
     title: 'ПОЛЕВОЙ СБРОС',
     shortLabel: 'СБРОС',
-    subtitle: '+2 ракеты в БК\nи +12 HP базе.\nАварийный резерв',
-    tooltipDesc: '+2 РАКЕТЫ В БК И +12 HP БАЗЕ',
-    chargeTierLabel: 'ЗАРЯД: 5',
-    chargeNeeded: 5,
+    subtitle: `+${fieldMissilesText} в БК\nи +${ABILITY_CONFIG.fieldDropHeal} HP базе.\nАварийный резерв`,
+    tooltipDesc: `+${fieldMissilesText.toUpperCase()} В БК И +${ABILITY_CONFIG.fieldDropHeal} HP БАЗЕ`,
+    chargeTierLabel: `ЗАРЯД: ${ABILITY_CONFIG.charges.field_drop}`,
+    chargeNeeded: ABILITY_CONFIG.charges.field_drop,
     accentColor: '#4ade80',
     borderColor: 0x22c55e,
   },

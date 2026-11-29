@@ -2,6 +2,18 @@ import Phaser from 'phaser';
 import type { GameTarget } from './gameConfig';
 import type { TargetSpawner } from './spawner';
 
+const MANEUVER_SWARM_ECHELONS = 3;
+const MANEUVER_SWARM_MISSILES_PER_ECHELON = 6;
+
+const formatEchelonsCount = (count: number): string => {
+  const mod100 = count % 100;
+  const mod10 = count % 10;
+  if (mod100 >= 11 && mod100 <= 14) return `${count} ЭШЕЛОНОВ`;
+  if (mod10 === 1) return `${count} ЭШЕЛОН`;
+  if (mod10 >= 2 && mod10 <= 4) return `${count} ЭШЕЛОНА`;
+  return `${count} ЭШЕЛОНОВ`;
+};
+
 /**
  * Параметры настройки тактических динамических событий
  */
@@ -24,15 +36,15 @@ export const EVENT_CONFIG = {
       cooldownWaves: 3, // Минимальный перерыв между особыми секторами (волн)
       chance: 0.12, // Фиксированный шанс 12% при доступности события
       bannerTitle: 'ОСОБЫЙ СЕКТОР',
-      bannerSubtitle: '[ МАНЕВРЕННЫЙ ПРОРЫВ: 3 ЭШЕЛОНА ]',
+      bannerSubtitle: `[ МАНЕВРЕННЫЙ ПРОРЫВ: ${formatEchelonsCount(MANEUVER_SWARM_ECHELONS)} ]`,
       startCreditsGrant: 900, // Начальная субсидия ПВО (+900 CR на закупку ракет)
       creditsRewardMultiplier: 1.25, // Множитель награды кредитов за волну при отражении прорыва
       echelon1Delay: 2.5, // Время до запуска 1-го захода (сек)
       interEchelonPause: 3.0, // Передышка между заходами для закупки ракет (сек)
       warningLeadTime: 2.0, // Время тревоги перед каждым заходом (сек)
-      echelonCount: 3, // Количество эшелонов
-      missilesPerEchelon: 6, // Количество ракет в каждом эшелоне
-      totalMissiles: 18, // 3 захода по 6 ракет = 18 ракет всего
+      echelonCount: MANEUVER_SWARM_ECHELONS, // Количество эшелонов
+      missilesPerEchelon: MANEUVER_SWARM_MISSILES_PER_ECHELON, // Количество ракет в каждом эшелоне
+      totalMissiles: MANEUVER_SWARM_ECHELONS * MANEUVER_SWARM_MISSILES_PER_ECHELON, // Общее число ракет
     },
   },
 } as const;
