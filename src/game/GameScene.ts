@@ -79,6 +79,7 @@ import {
 } from './units';
 import {
   createWaveModifierManager,
+  isOutsideLowHorizon,
   type WaveModifierManager,
 } from './waveModifiers';
 import {
@@ -352,7 +353,27 @@ export class GameScene extends Phaser.Scene {
           }
         }
 
-        const found = findTargetNear(this.targets, x, y);
+        const activeMod = this.waveModifiers.current;
+        const found = findTargetNear(
+          this.targets,
+          x,
+          y,
+          GAME_CONFIG.selectionHitRadius,
+          (t) => this.radarRender.getDisplayPosition(t, activeMod),
+        );
+        if (
+          found &&
+          !found.isJammer &&
+          !found.isRecon &&
+          isOutsideLowHorizon(activeMod, found.x, found.y)
+        ) {
+          this.soundSystem.playDenyClick();
+          this.showFeedback(
+            '[ОТКАЗ] ЦЕЛЬ ЗА РАДИОГОРИЗОНТОМ! ДОЖДИТЕСЬ ВХОДА В СЕКТОР',
+            GAME_CONFIG.colors.text.warning,
+          );
+          return;
+        }
         if (found && this.isTargetJammedByEW(found)) {
           this.soundSystem.playDenyClick();
           this.showFeedback(
@@ -463,6 +484,7 @@ export class GameScene extends Phaser.Scene {
           typeWeightsOverride: activeModifier?.typeWeightsOverride,
           speedMultiplier: activeModifier?.targetSpeedMultiplier,
           intervalMultiplier: activeModifier?.spawnIntervalMultiplier,
+          decoyHeadOnChance: activeModifier?.decoyHeadOnChance,
         },
       );
       if (newTarget) {
@@ -471,10 +493,10 @@ export class GameScene extends Phaser.Scene {
       }
     }
 
-    // 2. Движение луча радара и детекция (включая свежезаспавненные цели текущего кадра)
+    // 2. Движение луча радара и детекция (до отрисовки внешнего блика корпуса)
+    this.radarRender.updateBeam(dt, this.targets);
     this.ambientBg.update(dt);
     this.ambientBg.render(this.radarRender.beamAngle, this.radarRender.beamDirection);
-    this.radarRender.updateBeam(dt, this.targets);
     this.updateScanning(dt);
     this.interceptorManager.update(dt);
     this.checkSectorEndgameSweep();
@@ -2093,7 +2115,12 @@ export class GameScene extends Phaser.Scene {
    * Шаг движения целей и диспетчеризация событий пересечения границ
    */
   private updateTargets(dt: number): void {
-    const { events, targetsToRemove } = updateTargetsSimulation(this.targets, dt);
+    const fadeMult = this.waveModifiers.current?.blipFadeMultiplier ?? 1;
+    const { events, targetsToRemove } = updateTargetsSimulation(
+      this.targets,
+      dt,
+      fadeMult,
+    );
 
     for (const ev of events) {
       this.handleTargetSimulationEvent(ev);
@@ -2299,6 +2326,7 @@ export class GameScene extends Phaser.Scene {
           ? {
               direction: activeMod.beamDirection,
               speedMultiplier: activeMod.beamSpeedMultiplier,
+              beamGlitch: activeMod.beamGlitch,
             }
           : null,
       );

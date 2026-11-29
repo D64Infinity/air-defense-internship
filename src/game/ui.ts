@@ -1284,42 +1284,78 @@ const WAVE_MODIFIER_ICONS: Record<
     drawCraft(cx, cy - 6, 1.12, 1.0);
   },
 
-  reverse_sweep: (g, cx, cy) => {
+  beam_glitch: (g, cx, cy) => {
     // Обод мини-радара
     g.lineStyle(1.3, 0x0284c7, 0.7);
     g.strokeCircle(cx, cy, 15.5);
     g.fillStyle(0x38bdf8, 0.9);
     g.fillCircle(cx, cy, 2);
 
-    // Сектор засветки и луч против часовой стрелки
+    // Сектор сбитой развёртки
     g.fillStyle(0x38bdf8, 0.25);
     g.beginPath();
     g.moveTo(cx, cy);
-    g.arc(cx, cy, 14.5, -2.55, -2.05, false);
+    g.arc(cx, cy, 14.5, -2.55, -1.9, false);
     g.closePath();
     g.fillPath();
 
-    g.lineStyle(1.6, 0x7dd3fc, 0.95);
-    g.lineBetween(cx, cy, cx + Math.cos(-2.55) * 14.5, cy + Math.sin(-2.55) * 14.5);
-
-    // Изогнутая стрелка обратного хода (CCW)
-    const arcR = 11.5;
-    const tipA = -2.25;
-    g.lineStyle(2, 0xe0f2fe, 0.95);
+    // Две встречные стрелки реверса
+    g.lineStyle(1.8, 0xe0f2fe, 0.95);
     g.beginPath();
-    g.arc(cx, cy, arcR, -0.3, tipA, true);
+    g.arc(cx, cy, 11.5, -0.35, -2.15, true);
+    g.strokePath();
+    g.beginPath();
+    g.arc(cx, cy, 11.5, 0.45, 2.35, false);
     g.strokePath();
 
-    const tx = cx + Math.cos(tipA) * arcR;
-    const ty = cy + Math.sin(tipA) * arcR;
-    const ccwTangent = tipA - Math.PI / 2;
-    g.fillStyle(0xe0f2fe, 1);
-    g.beginPath();
-    g.moveTo(tx + Math.cos(ccwTangent) * 3.5, ty + Math.sin(ccwTangent) * 3.5);
-    g.lineTo(tx - Math.cos(tipA) * 3.5, ty - Math.sin(tipA) * 3.5);
-    g.lineTo(tx + Math.cos(tipA) * 3.5, ty + Math.sin(tipA) * 3.5);
-    g.closePath();
-    g.fillPath();
+    // Искра сбоя двигателя
+    g.lineStyle(1.6, 0xfacc15, 0.95);
+    g.lineBetween(cx - 3, cy - 2, cx + 1, cy - 1);
+    g.lineBetween(cx + 1, cy - 1, cx - 1, cy + 3);
+    g.lineBetween(cx - 1, cy + 3, cx + 4, cy + 1);
+  },
+
+  low_horizon: (g, cx, cy) => {
+    // Внешний затемнённый пояс дымки
+    g.fillStyle(0x475569, 0.35);
+    g.fillCircle(cx, cy, 15.5);
+    g.fillStyle(0x030c09, 0.95);
+    g.fillCircle(cx, cy, 10.5);
+
+    g.lineStyle(1.2, 0x64748b, 0.8);
+    g.strokeCircle(cx, cy, 15.5);
+    g.lineStyle(1.6, 0x94a3b8, 0.95);
+    g.strokeCircle(cx, cy, 10.5);
+    g.fillStyle(0x4ade80, 0.9);
+    g.fillCircle(cx, cy, 2);
+  },
+
+  chaff_storm: (g, cx, cy) => {
+    const pts = [
+      { x: cx - 8, y: cy - 7 },
+      { x: cx + 7, y: cy - 8 },
+      { x: cx - 10, y: cy + 5 },
+      { x: cx + 9, y: cy + 6 },
+      { x: cx, y: cy + 1 },
+    ];
+    for (const p of pts) {
+      g.lineStyle(1.4, 0xfacc15, 0.92);
+      g.strokeRect(p.x - 2.5, p.y - 2.5, 5, 5);
+    }
+    g.lineStyle(1.2, 0xfef08a, 0.5);
+    g.lineBetween(cx - 12, cy + 11, cx + 12, cy - 11);
+  },
+
+  phosphor_freeze: (g, cx, cy) => {
+    g.lineStyle(1.1, 0x0d9488, 0.65);
+    g.strokeCircle(cx, cy, 15);
+    // Призрачная точка прошлого прохода и застывшая яркая точка
+    g.lineStyle(1.2, 0x2dd4bf, 0.5);
+    g.strokeCircle(cx - 6, cy + 5, 3.2);
+    g.lineStyle(1.2, 0x5eead4, 0.6);
+    g.lineBetween(cx - 3, cy + 2, cx + 4, cy - 4);
+    g.fillStyle(0x5eead4, 1);
+    g.fillCircle(cx + 6, cy - 5, 3.2);
   },
 
   radio_silence: (g, cx, cy) => {

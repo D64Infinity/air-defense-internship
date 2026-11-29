@@ -19,6 +19,7 @@ import {
 import {
   type ActiveWaveModifier,
   isPointInBlindSector,
+  isOutsideLowHorizon,
   WAVE_MODIFIERS_CONFIG,
 } from './waveModifiers';
 
@@ -82,8 +83,16 @@ export interface RadarRender {
   reset: () => void;
   setWaveSpeed: (
     wave: number,
-    modifier?: { direction?: 1 | -1; speedMultiplier?: number } | null,
+    modifier?: {
+      direction?: 1 | -1;
+      speedMultiplier?: number;
+      beamGlitch?: boolean;
+    } | null,
   ) => void;
+  getDisplayPosition: (
+    target: GameTarget,
+    modifier?: ActiveWaveModifier | null,
+  ) => { x: number; y: number };
   updateBeam: (dt: number, targets?: GameTarget[]) => void;
   renderStaticGrid: () => void;
   renderDynamic: (data: RadarRenderData) => void;
@@ -199,9 +208,31 @@ export function createRadarRender(
   let beamAngle = 0;
   let currentBeamSpeed = GAME_CONFIG.beamSpeedBase;
   let currentBeamDirection: 1 | -1 = 1;
+  let currentTrailAngle: number = GAME_CONFIG.trailAngle;
+  let beamGlitchEnabled = false;
+  let beamGlitchTimer = 0;
+  let beamStallTimer = 0;
   const crtSpecks: CrtNoiseSpeck[] = [];
   let targetEchoes = new WeakMap<GameTarget, PhosphorEcho[]>();
+  let frozenBlipPositions = new WeakMap<GameTarget, { x: number; y: number }>();
   const twoPi = Math.PI * 2;
+
+  const getDisplayPosition = (
+    target: GameTarget,
+    modifier?: ActiveWaveModifier | null,
+  ): { x: number; y: number } => {
+    if (
+      modifier?.frozenFastFade &&
+      !target.isJammer &&
+      !target.isTerrainHugger &&
+      !target.isRecon &&
+      !target.isBoss
+    ) {
+      const held = frozenBlipPositions.get(target);
+      if (held) return held;
+    }
+    return { x: target.x, y: target.y };
+  };
 
   // Состояние плавного отображения тактической дуги налёта на границе радара
   const arcDisplayState = {
@@ -247,9 +278,40 @@ export function createRadarRender(
    */
   const updateBeam = (dt: number, targets: GameTarget[] = []): void => {
     const prevAngle = beamAngle;
-    beamAngle =
-      ((beamAngle + currentBeamSpeed * currentBeamDirection * dt) % twoPi + twoPi) %
-      twoPi;
+    const stepDirection = currentBeamDirection;
+    let beamMoved = false;
+
+    if (beamGlitchEnabled && beamStallTimer > 0) {
+      beamStallTimer = Math.max(0, beamStallTimer - dt);
+      currentTrailAngle = Math.max(
+        0,
+        currentTrailAngle - GAME_CONFIG.beamSpeedBase * 1.4 * dt,
+      );
+      if (beamStallTimer <= 0) {
+        currentBeamDirection = currentBeamDirection === 1 ? -1 : 1;
+        currentTrailAngle = 0;
+        beamGlitchTimer = Phaser.Math.FloatBetween(
+          WAVE_MODIFIERS_CONFIG.beamGlitchIntervalMinSec,
+          WAVE_MODIFIERS_CONFIG.beamGlitchIntervalMaxSec,
+        );
+      }
+    } else if (dt > 0) {
+      const angularStep = currentBeamSpeed * dt;
+      beamAngle =
+        ((beamAngle + angularStep * stepDirection) % twoPi + twoPi) % twoPi;
+      beamMoved = angularStep > 0;
+      currentTrailAngle = Math.min(
+        GAME_CONFIG.trailAngle,
+        currentTrailAngle + angularStep,
+      );
+
+      if (beamGlitchEnabled) {
+        beamGlitchTimer -= dt;
+        if (beamGlitchTimer <= 0) {
+          beamStallTimer = WAVE_MODIFIERS_CONFIG.beamGlitchStallSec;
+        }
+      }
+    }
 
     for (const target of targets) {
       // Состариваем сохранённое послесвечение цели и удаляем полностью угасшие точки
@@ -266,6 +328,8 @@ export function createRadarRender(
         echoes.length = writeIdx;
       }
 
+      if (!beamMoved) continue;
+
       const dx = target.x - GAME_CONFIG.radarX;
       const dy = target.y - GAME_CONFIG.radarY;
       const dist = Math.hypot(dx, dy);
@@ -277,7 +341,7 @@ export function createRadarRender(
 
         // Физический угловой полурадиус метки цели на текущей дистанции от центра (с допуском на скорость)
         const angularRadius = Math.asin(
-          Math.min(1.0, (GAME_CONFIG.blipRadius + 2) / Math.max(10, dist)),
+          Math.min(1.0, (GAME_CONFIG.blipRadius + 2) / Math.max(14, dist)),
         );
 
         if (
@@ -286,12 +350,13 @@ export function createRadarRender(
             beamAngle,
             targetAngle,
             angularRadius,
-            currentBeamDirection,
+            stepDirection,
           )
         ) {
           // Защита от дублирования звука: пинг только при свежем проходе луча
           const isFreshSweep = target.alpha < 0.90;
           target.alpha = 1.0;
+          frozenBlipPositions.set(target, { x: target.x, y: target.y });
           if (isFreshSweep) {
             if (
               !target.isJammer &&
@@ -333,13 +398,17 @@ export function createRadarRender(
 
     // Генерация микро-помех в шлейфе проходящего луча
     const noiseCfg = GAME_CONFIG.crtNoise;
-    if (crtSpecks.length < noiseCfg.maxSpecks && Math.random() < noiseCfg.spawnChancePerFrame) {
+    if (
+      currentTrailAngle > 0.04 &&
+      crtSpecks.length < noiseCfg.maxSpecks &&
+      Math.random() < noiseCfg.spawnChancePerFrame
+    ) {
       const count = 1 + (Math.random() < 0.45 ? 1 : 0);
       for (let k = 0; k < count; k++) {
         if (crtSpecks.length >= noiseCfg.maxSpecks) break;
         const angle =
           beamAngle -
-          currentBeamDirection * Math.random() * (GAME_CONFIG.trailAngle * 0.85);
+          currentBeamDirection * Math.random() * (currentTrailAngle * 0.85);
         // Смещение плотности к внешним кольцам экрана (где уровень сигнала слабее)
         const radiusNorm =
           noiseCfg.minRadiusFraction +
@@ -365,9 +434,25 @@ export function createRadarRender(
    */
   const setWaveSpeed = (
     wave: number,
-    modifier?: { direction?: 1 | -1; speedMultiplier?: number } | null,
+    modifier?: {
+      direction?: 1 | -1;
+      speedMultiplier?: number;
+      beamGlitch?: boolean;
+    } | null,
   ): void => {
-    currentBeamDirection = modifier?.direction ?? 1;
+    const nextDirection = modifier?.direction ?? 1;
+    if (nextDirection !== currentBeamDirection) {
+      currentTrailAngle = 0;
+    }
+    currentBeamDirection = nextDirection;
+    beamGlitchEnabled = Boolean(modifier?.beamGlitch);
+    beamStallTimer = 0;
+    beamGlitchTimer = beamGlitchEnabled
+      ? Phaser.Math.FloatBetween(
+          WAVE_MODIFIERS_CONFIG.beamGlitchIntervalMinSec,
+          WAVE_MODIFIERS_CONFIG.beamGlitchIntervalMaxSec,
+        )
+      : 0;
     const modMult = modifier?.speedMultiplier ?? 1;
     currentBeamSpeed =
       GAME_CONFIG.beamSpeedBase *
@@ -379,8 +464,13 @@ export function createRadarRender(
     beamAngle = 0;
     currentBeamSpeed = GAME_CONFIG.beamSpeedBase;
     currentBeamDirection = 1;
+    currentTrailAngle = GAME_CONFIG.trailAngle;
+    beamGlitchEnabled = false;
+    beamGlitchTimer = 0;
+    beamStallTimer = 0;
     crtSpecks.length = 0;
     targetEchoes = new WeakMap<GameTarget, PhosphorEcho[]>();
+    frozenBlipPositions = new WeakMap<GameTarget, { x: number; y: number }>();
     arcDisplayState.alpha = 0;
     lastDynamicTime = 0;
     hintLabelText.setVisible(false);
@@ -528,7 +618,7 @@ export function createRadarRender(
    * Отрисовка динамических объектов радара (каждый кадр)
    */
   const renderDynamic = (data: RadarRenderData): void => {
-    const { radarX, radarY, radarRadius, colors, trailSteps, trailAngle, blipRadius } =
+    const { radarX, radarY, radarRadius, colors, trailSteps, blipRadius } =
       GAME_CONFIG;
 
     dynamicGraphics.clear();
@@ -675,20 +765,23 @@ export function createRadarRender(
       }
     }
 
-    // 1. Шлейф луча (учитывает направление вращения по/против часовой)
-    for (let i = 0; i < trailSteps; i++) {
-      const d1 = (trailAngle * (trailSteps - i)) / trailSteps;
-      const d2 = (trailAngle * (trailSteps - (i + 1))) / trailSteps;
-      const a1 = currentBeamDirection >= 0 ? beamAngle - d1 : beamAngle + d2;
-      const a2 = currentBeamDirection >= 0 ? beamAngle - d2 : beamAngle + d1;
-      const sliceAlpha = (i / trailSteps) * 0.22;
+    // 1. Шлейф луча (учитывает направление вращения и плавно тает/растёт при реверсе)
+    if (currentTrailAngle > 0.005) {
+      const trailIntensity = currentTrailAngle / GAME_CONFIG.trailAngle;
+      for (let i = 0; i < trailSteps; i++) {
+        const d1 = (currentTrailAngle * (trailSteps - i)) / trailSteps;
+        const d2 = (currentTrailAngle * (trailSteps - (i + 1))) / trailSteps;
+        const a1 = currentBeamDirection >= 0 ? beamAngle - d1 : beamAngle + d2;
+        const a2 = currentBeamDirection >= 0 ? beamAngle - d2 : beamAngle + d1;
+        const sliceAlpha = (i / trailSteps) * 0.22 * trailIntensity;
 
-      dynamicGraphics.fillStyle(colors.trail, sliceAlpha);
-      dynamicGraphics.beginPath();
-      dynamicGraphics.moveTo(radarX, radarY);
-      dynamicGraphics.arc(radarX, radarY, radarRadius, a1, a2, false);
-      dynamicGraphics.closePath();
-      dynamicGraphics.fillPath();
+        dynamicGraphics.fillStyle(colors.trail, sliceAlpha);
+        dynamicGraphics.beginPath();
+        dynamicGraphics.moveTo(radarX, radarY);
+        dynamicGraphics.arc(radarX, radarY, radarRadius, a1, a2, false);
+        dynamicGraphics.closePath();
+        dynamicGraphics.fillPath();
+      }
     }
 
     // 2. Линия луча
@@ -883,6 +976,16 @@ export function createRadarRender(
       }
     }
 
+    // 3.75. Срезанный радиогоризонт (дымка внешнего кольца радара)
+    if (mod?.lowHorizonRadiusFactor) {
+      const horizonR = radarRadius * mod.lowHorizonRadiusFactor;
+      const bandWidth = Math.max(2, radarRadius - horizonR);
+      dynamicGraphics.lineStyle(bandWidth, 0x020617, 0.42);
+      dynamicGraphics.strokeCircle(radarX, radarY, horizonR + bandWidth * 0.5);
+      dynamicGraphics.lineStyle(1.3, 0x94a3b8, 0.52);
+      dynamicGraphics.strokeCircle(radarX, radarY, horizonR);
+    }
+
     // 3.8. Эффекты активных спецспособностей (Крио-стазис, РЛС-импульс, ЭМИ-волна)
     if (data.abilityStasisActive) {
       dynamicGraphics.fillStyle(0x06b6d4, 0.06);
@@ -972,7 +1075,7 @@ export function createRadarRender(
         continue;
       }
 
-      const echoes = targetEchoes.get(target);
+      const echoes = mod?.frozenFastFade ? undefined : targetEchoes.get(target);
       if (echoes && echoes.length > 0) {
         for (let i = echoes.length - 1; i >= 0; i--) {
           const echo = echoes[i];
@@ -989,7 +1092,9 @@ export function createRadarRender(
 
           const decay = lifeRatio * (0.4 + 0.6 * lifeRatio);
           const sectorAtten = isPointInBlindSector(mod, echo.x, echo.y) ? 0.35 : 1;
-          const echoAlpha = RADAR_VISUAL_CONFIG.echoMaxAlpha * decay * sectorAtten;
+          const horizonAtten = isOutsideLowHorizon(mod, echo.x, echo.y) ? 0.25 : 1;
+          const echoAlpha =
+            RADAR_VISUAL_CONFIG.echoMaxAlpha * decay * sectorAtten * horizonAtten;
           if (echoAlpha <= 0.02) continue;
 
           const coreRadius = Math.max(1.0, 1.8 - i * 0.35);
@@ -1001,23 +1106,28 @@ export function createRadarRender(
         }
       }
 
-      const inBlindSector = isPointInBlindSector(mod, target.x, target.y);
-      const baseAlpha = inBlindSector
+      const dispPos = getDisplayPosition(target, mod);
+      const outsideHorizon = isOutsideLowHorizon(mod, target.x, target.y);
+      const inBlindSector = isPointInBlindSector(mod, dispPos.x, dispPos.y);
+      let baseAlpha = inBlindSector
         ? Math.min(target.alpha, WAVE_MODIFIERS_CONFIG.blindSectorMaxAlpha)
         : target.alpha;
+      if (outsideHorizon) {
+        baseAlpha = Math.min(baseAlpha, WAVE_MODIFIERS_CONFIG.lowHorizonMistAlpha);
+      }
       const renderAlpha =
         inBlindSector && Math.random() < 0.25 ? baseAlpha * 0.45 : baseAlpha;
 
       if (renderAlpha > 0.02) {
         dynamicGraphics.fillStyle(colors.blipHalo, renderAlpha * 0.38);
-        dynamicGraphics.fillCircle(target.x, target.y, blipRadius * 2.4);
+        dynamicGraphics.fillCircle(dispPos.x, dispPos.y, blipRadius * 2.4);
 
         dynamicGraphics.fillStyle(colors.blipCore, renderAlpha);
-        dynamicGraphics.fillCircle(target.x, target.y, blipRadius);
+        dynamicGraphics.fillCircle(dispPos.x, dispPos.y, blipRadius);
       }
 
       // Индикатор опознанной цели (сканирование) в виде ромбика с воздушным зазором до метки юнита
-      if (target.isScanned && target.alpha > 0.02) {
+      if (!outsideHorizon && target.isScanned && target.alpha > 0.02) {
         const typeCfg = GAME_CONFIG.targetTypes[target.type];
         const tagColor =
           typeCfg.category === 'threat'
@@ -1028,49 +1138,49 @@ export function createRadarRender(
         const size = 18;
         dynamicGraphics.lineStyle(2, tagColor, target.alpha * 0.95);
         dynamicGraphics.beginPath();
-        dynamicGraphics.moveTo(target.x, target.y - size);
-        dynamicGraphics.lineTo(target.x + size, target.y);
-        dynamicGraphics.lineTo(target.x, target.y + size);
-        dynamicGraphics.lineTo(target.x - size, target.y);
+        dynamicGraphics.moveTo(dispPos.x, dispPos.y - size);
+        dynamicGraphics.lineTo(dispPos.x + size, dispPos.y);
+        dynamicGraphics.lineTo(dispPos.x, dispPos.y + size);
+        dynamicGraphics.lineTo(dispPos.x - size, dispPos.y);
         dynamicGraphics.closePath();
         dynamicGraphics.strokePath();
       }
 
       // Тактическая окантовка оператора (союзник / помеха) в виде квадрата с угасанием люминофора
-      if (target.markedAs && target.alpha > 0.02) {
+      if (!outsideHorizon && target.markedAs && target.alpha > 0.02) {
         const markColor =
           target.markedAs === 'friend' ? colors.markFriend : colors.markIgnore;
         const b = 21;
         dynamicGraphics.lineStyle(1.5, markColor, target.alpha * 0.9);
-        dynamicGraphics.strokeRect(target.x - b, target.y - b, b * 2, b * 2);
+        dynamicGraphics.strokeRect(dispPos.x - b, dispPos.y - b, b * 2, b * 2);
       }
 
       // Тактический маркер цели в захвате ПВО (ракета уже летит)
-      if (target.isTargeted && target.alpha > 0.02) {
+      if (!outsideHorizon && target.isTargeted && target.alpha > 0.02) {
         const lockColor = colors.targetLocked; // янтарный цвет активного перехвата
         const s = 14;
         dynamicGraphics.lineStyle(1.5, lockColor, target.alpha * 0.95);
         dynamicGraphics.beginPath();
         // Угловые скобки захвата
-        dynamicGraphics.moveTo(target.x - s, target.y - s + 4);
-        dynamicGraphics.lineTo(target.x - s, target.y - s);
-        dynamicGraphics.lineTo(target.x - s + 4, target.y - s);
-        dynamicGraphics.moveTo(target.x + s - 4, target.y - s);
-        dynamicGraphics.lineTo(target.x + s, target.y - s);
-        dynamicGraphics.lineTo(target.x + s, target.y - s + 4);
-        dynamicGraphics.moveTo(target.x - s, target.y + s - 4);
-        dynamicGraphics.lineTo(target.x - s, target.y + s);
-        dynamicGraphics.lineTo(target.x - s + 4, target.y + s);
-        dynamicGraphics.moveTo(target.x + s - 4, target.y + s);
-        dynamicGraphics.lineTo(target.x + s, target.y + s);
-        dynamicGraphics.lineTo(target.x + s, target.y + s - 4);
+        dynamicGraphics.moveTo(dispPos.x - s, dispPos.y - s + 4);
+        dynamicGraphics.lineTo(dispPos.x - s, dispPos.y - s);
+        dynamicGraphics.lineTo(dispPos.x - s + 4, dispPos.y - s);
+        dynamicGraphics.moveTo(dispPos.x + s - 4, dispPos.y - s);
+        dynamicGraphics.lineTo(dispPos.x + s, dispPos.y - s);
+        dynamicGraphics.lineTo(dispPos.x + s, dispPos.y - s + 4);
+        dynamicGraphics.moveTo(dispPos.x - s, dispPos.y + s - 4);
+        dynamicGraphics.lineTo(dispPos.x - s, dispPos.y + s);
+        dynamicGraphics.lineTo(dispPos.x - s + 4, dispPos.y + s);
+        dynamicGraphics.moveTo(dispPos.x + s - 4, dispPos.y + s);
+        dynamicGraphics.lineTo(dispPos.x + s, dispPos.y + s);
+        dynamicGraphics.lineTo(dispPos.x + s, dispPos.y + s - 4);
         dynamicGraphics.strokePath();
       }
     }
 
     // 5. Анимация сканирования сигнатуры
     if (data.isScanning && data.scanningTarget) {
-      const { x, y } = data.scanningTarget;
+      const { x, y } = getDisplayPosition(data.scanningTarget, mod);
       const pulse = 16 + Math.sin(data.timeNow * 0.015) * 3;
       dynamicGraphics.lineStyle(1.5, colors.scanCyan, 0.9);
       dynamicGraphics.strokeCircle(x, y, pulse);
@@ -1094,7 +1204,7 @@ export function createRadarRender(
     // 6. Маркер захвата выбранной цели [ · ], пеленг от базы и вектор курса
     if (data.selectedTarget) {
       const target = data.selectedTarget;
-      const { x, y } = target;
+      const { x, y } = getDisplayPosition(target, mod);
       const s = 15;
 
       // 6.1. Пунктирный пеленг от центра базы к выбранной цели
@@ -1313,6 +1423,7 @@ export function createRadarRender(
     },
     reset,
     setWaveSpeed,
+    getDisplayPosition,
     updateBeam,
     renderStaticGrid,
     renderDynamic,

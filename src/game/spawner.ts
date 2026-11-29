@@ -82,6 +82,7 @@ export interface TargetSpawner {
       typeWeightsOverride?: Partial<Record<TargetType, number>>;
       speedMultiplier?: number;
       intervalMultiplier?: number;
+      decoyHeadOnChance?: number;
     },
   ) => GameTarget | null;
 
@@ -162,6 +163,7 @@ export function createSpawner(): TargetSpawner {
     wave: number,
     typeWeightsOverride?: Partial<Record<TargetType, number>>,
     speedMultiplier = 1,
+    decoyHeadOnChance?: number,
   ): GameTarget => {
     const type = pickRandomType(typeWeightsOverride);
     const typeCfg = GAME_CONFIG.targetTypes[type];
@@ -173,17 +175,28 @@ export function createSpawner(): TargetSpawner {
     let isManeuveringMissile: boolean | undefined = undefined;
 
     if (type === 'decoy') {
-      // Ловушка движется по хордам (включая диаметральные диагонали через базу)
-      const angleFromCenter = Math.atan2(y - GAME_CONFIG.radarY, x - GAME_CONFIG.radarX);
-      const deltaAngle = Phaser.Math.FloatBetween(
-        SPAWNER_CONFIG.decoySpreadRadMin,
-        SPAWNER_CONFIG.decoySpreadRadMax,
-      ); // хорды от центральных до боковых
-      const exitAngle = angleFromCenter + Math.PI + deltaAngle;
-      const exitX = GAME_CONFIG.radarX + Math.cos(exitAngle) * GAME_CONFIG.radarRadius;
-      const exitY = GAME_CONFIG.radarY + Math.sin(exitAngle) * GAME_CONFIG.radarRadius;
-      heading = Math.atan2(exitY - y, exitX - x);
-      decoyPassesThroughBase = Math.random() < SPAWNER_CONFIG.decoyPassBaseChance;
+      const headOnChance = decoyHeadOnChance ?? 0;
+      if (headOnChance > 0 && Math.random() < headOnChance) {
+        // Ловушка в «Дипольном шквале» летит курсом прямо к центру базы
+        const angleToCenter = Math.atan2(
+          GAME_CONFIG.radarY - y,
+          GAME_CONFIG.radarX - x,
+        );
+        heading = angleToCenter + Phaser.Math.FloatBetween(-0.14, 0.14);
+        decoyPassesThroughBase = true;
+      } else {
+        // Ловушка движется по хордам (включая диаметральные диагонали через базу)
+        const angleFromCenter = Math.atan2(y - GAME_CONFIG.radarY, x - GAME_CONFIG.radarX);
+        const deltaAngle = Phaser.Math.FloatBetween(
+          SPAWNER_CONFIG.decoySpreadRadMin,
+          SPAWNER_CONFIG.decoySpreadRadMax,
+        ); // хорды от центральных до боковых
+        const exitAngle = angleFromCenter + Math.PI + deltaAngle;
+        const exitX = GAME_CONFIG.radarX + Math.cos(exitAngle) * GAME_CONFIG.radarRadius;
+        const exitY = GAME_CONFIG.radarY + Math.sin(exitAngle) * GAME_CONFIG.radarRadius;
+        heading = Math.atan2(exitY - y, exitX - x);
+        decoyPassesThroughBase = Math.random() < SPAWNER_CONFIG.decoyPassBaseChance;
+      }
     } else if (type === 'missile') {
       // Крылатая ракета имеет 2 профиля полёта:
       // 1. Стандартный: прямолинейный скоростной заход в центр базы
@@ -267,6 +280,7 @@ export function createSpawner(): TargetSpawner {
     wave: number,
     typeWeightsOverride?: Partial<Record<TargetType, number>>,
     speedMultiplier = 1,
+    decoyHeadOnChance?: number,
   ): GameTarget => {
     const spawnAngle = Phaser.Math.FloatBetween(0, Math.PI * 2);
     const spawnDist = GAME_CONFIG.radarRadius - SPAWNER_CONFIG.edgeSpawnInset;
@@ -274,7 +288,14 @@ export function createSpawner(): TargetSpawner {
     const x = GAME_CONFIG.radarX + Math.cos(spawnAngle) * spawnDist;
     const y = GAME_CONFIG.radarY + Math.sin(spawnAngle) * spawnDist;
 
-    return createTarget(x, y, wave, typeWeightsOverride, speedMultiplier);
+    return createTarget(
+      x,
+      y,
+      wave,
+      typeWeightsOverride,
+      speedMultiplier,
+      decoyHeadOnChance,
+    );
   };
 
   const spawnMissileAtAngle = (
@@ -389,6 +410,7 @@ export function createSpawner(): TargetSpawner {
       typeWeightsOverride?: Partial<Record<TargetType, number>>;
       speedMultiplier?: number;
       intervalMultiplier?: number;
+      decoyHeadOnChance?: number;
     },
   ): GameTarget | null => {
     if (targetsLeftInWave <= 0) return null;
@@ -430,6 +452,7 @@ export function createSpawner(): TargetSpawner {
           wave,
           options?.typeWeightsOverride,
           options?.speedMultiplier ?? 1,
+          options?.decoyHeadOnChance,
         );
       }
     }

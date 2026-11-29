@@ -3,9 +3,12 @@ import { GAME_CONFIG, type TargetType } from './gameConfig';
 
 export type WaveModifierId =
   | 'ally_convoy'
-  | 'reverse_sweep'
+  | 'beam_glitch'
   | 'radio_silence'
   | 'blind_sector'
+  | 'low_horizon'
+  | 'chaff_storm'
+  | 'phosphor_freeze'
   | 'afterburner_raid'
   | 'recon_hunt';
 
@@ -18,6 +21,12 @@ export const WAVE_MODIFIERS_CONFIG = {
   historyNoRepeat: 2, // последние 2 сработавших правила не выпадают подряд
   blindSectorSpanRad: Math.PI / 2, // ширина глухой зоны помех (90 градусов)
   blindSectorMaxAlpha: 0.34, // максимальная яркость отметок внутри слепого сектора
+  beamGlitchIntervalMinSec: 2.6, // мин. интервал до заклинивания/реверса луча (сек)
+  beamGlitchIntervalMaxSec: 4.4, // макс. интервал до сбоя луча (сек)
+  beamGlitchStallSec: 0.45, // пауза подклинивания привода перед сменой стороны (сек)
+  lowHorizonRadiusFactor: 0.72, // граница видимости без дымки (72% радиуса радара)
+  lowHorizonMistAlpha: 0.14, // тусклость отметок за горизонтом
+  phosphorFreezeFadeMult: 2.15, // ускорение затухания замерших отметок
 } as const;
 
 export interface WaveModifierDefinition {
@@ -32,12 +41,17 @@ export interface WaveModifierDefinition {
   readonly typeWeightsOverride?: Partial<Record<TargetType, number>>;
   readonly targetSpeedMultiplier?: number;
   readonly spawnIntervalMultiplier?: number;
+  readonly decoyHeadOnChance?: number;
   readonly beamDirection?: 1 | -1;
   readonly beamSpeedMultiplier?: number;
+  readonly beamGlitch?: boolean;
   readonly scanDisabled?: boolean;
   readonly interceptorCostOverride?: number;
   readonly creditsMultiplier?: number;
   readonly hasBlindSector?: boolean;
+  readonly lowHorizonRadiusFactor?: number;
+  readonly frozenFastFade?: boolean;
+  readonly blipFadeMultiplier?: number;
   readonly extraReconFlights?: number;
 }
 
@@ -51,10 +65,11 @@ export interface ActiveWaveModifier extends WaveModifierDefinition {
  */
 const WAVE_MODIFIER_PARAMS = {
   allyConvoySpawnIntervalMult: 0.78,
-  reverseSweepBeamSpeedMult: 1.35,
-  radioSilenceAmmoCost: 90,
   radioSilenceCreditsMult: 1.25,
   blindSectorCreditsMult: 1.15,
+  chaffStormIntervalMult: 0.80,
+  chaffStormHeadOnChance: 0.85,
+  chaffStormDecoyWeight: 50,
   afterburnerSpeedMult: 1.25,
   afterburnerSpawnIntervalMult: 1.12,
   reconHuntExtraFlights: 2,
@@ -62,11 +77,11 @@ const WAVE_MODIFIER_PARAMS = {
 
 const toBonusPct = (multiplier: number): number => Math.round((multiplier - 1) * 100);
 
-const reverseBeamPct = toBonusPct(WAVE_MODIFIER_PARAMS.reverseSweepBeamSpeedMult);
 const radioCreditsPct = toBonusPct(WAVE_MODIFIER_PARAMS.radioSilenceCreditsMult);
 const blindSectorDeg = Math.round(
   Phaser.Math.RadToDeg(WAVE_MODIFIERS_CONFIG.blindSectorSpanRad),
 );
+const horizonPct = Math.round(WAVE_MODIFIERS_CONFIG.lowHorizonRadiusFactor * 100);
 const afterburnerSpeedPct = toBonusPct(WAVE_MODIFIER_PARAMS.afterburnerSpeedMult);
 const afterburnerIntervalPct = toBonusPct(
   WAVE_MODIFIER_PARAMS.afterburnerSpawnIntervalMult,
@@ -93,28 +108,26 @@ export const WAVE_MODIFIER_DEFS: readonly WaveModifierDefinition[] = [
     spawnIntervalMultiplier: WAVE_MODIFIER_PARAMS.allyConvoySpawnIntervalMult,
   },
   {
-    id: 'reverse_sweep',
+    id: 'beam_glitch',
     minWave: 2,
-    title: 'ОБРАТНАЯ РАЗВЁРТКА',
-    shortLabel: 'РЕВЕРС',
-    subtitle: `РЕВЕРС ЛУЧА РЛС ПРОТИВ ЧАСОВОЙ • СКОРОСТЬ +${reverseBeamPct}%`,
-    hudTag: `ПРАВИЛО: ОБРАТНАЯ РАЗВЁРТКА (ЛУЧ НАЗАД +${reverseBeamPct}%)`,
+    title: 'СБОЙ ПРИВОДА РЛС',
+    shortLabel: 'ПРИВОД',
+    subtitle: 'АНТЕННА КЛИНИТ И САМА МЕНЯЕТ НАПРАВЛЕНИЕ ВРАЩЕНИЯ',
+    hudTag: 'ПРАВИЛО: СБОЙ ПРИВОДА (КЛИН И РЕВЕРС ЛУЧА)',
     accentColor: '#38bdf8',
     borderColor: 0x0284c7,
-    beamDirection: -1,
-    beamSpeedMultiplier: WAVE_MODIFIER_PARAMS.reverseSweepBeamSpeedMult,
+    beamGlitch: true,
   },
   {
     id: 'radio_silence',
     minWave: 3,
     title: 'РАДИОМОЛЧАНИЕ',
     shortLabel: 'ТИШИНА',
-    subtitle: `СКАНЕР ОТКЛЮЧЁН • РАКЕТЫ ПО ${WAVE_MODIFIER_PARAMS.radioSilenceAmmoCost} CR • +${radioCreditsPct}% КРЕДИТОВ`,
-    hudTag: `ПРАВИЛО: РАДИОМОЛЧАНИЕ (БЕЗ СКАНА • РАКЕТА ${WAVE_MODIFIER_PARAMS.radioSilenceAmmoCost} CR)`,
+    subtitle: `СКАНЕР ОТКЛЮЧЁН • ОПОЗНАНИЕ ПО ЭПР И КУРСУ • +${radioCreditsPct}% КРЕДИТОВ`,
+    hudTag: `ПРАВИЛО: РАДИОМОЛЧАНИЕ (БЕЗ СКАНА • +${radioCreditsPct}% CR)`,
     accentColor: '#facc15',
     borderColor: 0xeab308,
     scanDisabled: true,
-    interceptorCostOverride: WAVE_MODIFIER_PARAMS.radioSilenceAmmoCost,
     creditsMultiplier: WAVE_MODIFIER_PARAMS.radioSilenceCreditsMult,
   },
   {
@@ -128,6 +141,47 @@ export const WAVE_MODIFIER_DEFS: readonly WaveModifierDefinition[] = [
     borderColor: 0xea580c,
     hasBlindSector: true,
     creditsMultiplier: WAVE_MODIFIER_PARAMS.blindSectorCreditsMult,
+  },
+  {
+    id: 'low_horizon',
+    minWave: 3,
+    title: 'СРЕЗАННЫЙ ГОРИЗОНТ',
+    shortLabel: 'ГОРИЗОНТ',
+    subtitle: `КРАЙ >${horizonPct}% РАДАРА В ДЫМКЕ • ЗАХВАТ ТОЛЬКО ВНУТРИ`,
+    hudTag: `ПРАВИЛО: ГОРИЗОНТ (КРАЙ >${horizonPct}% В ДЫМКЕ)`,
+    accentColor: '#94a3b8',
+    borderColor: 0x64748b,
+    lowHorizonRadiusFactor: WAVE_MODIFIERS_CONFIG.lowHorizonRadiusFactor,
+  },
+  {
+    id: 'chaff_storm',
+    minWave: 3,
+    title: 'ДИПОЛЬНЫЙ ШКВАЛ',
+    shortLabel: 'ДИПОЛИ',
+    subtitle: `ШКВАЛ ЛОВУШЕК (~${WAVE_MODIFIER_PARAMS.chaffStormDecoyWeight}%) В ЛОБ К БАЗЕ • БЕРЕГИТЕ РАКЕТЫ`,
+    hudTag: 'ПРАВИЛО: ДИПОЛЬНЫЙ ШКВАЛ (МАССОВЫЕ ЛОВУШКИ)',
+    accentColor: '#eab308',
+    borderColor: 0xca8a04,
+    typeWeightsOverride: {
+      decoy: WAVE_MODIFIER_PARAMS.chaffStormDecoyWeight,
+      missile: 24,
+      bomber: 14,
+      friend: 12,
+    },
+    spawnIntervalMultiplier: WAVE_MODIFIER_PARAMS.chaffStormIntervalMult,
+    decoyHeadOnChance: WAVE_MODIFIER_PARAMS.chaffStormHeadOnChance,
+  },
+  {
+    id: 'phosphor_freeze',
+    minWave: 3,
+    title: 'СТАТИЧНЫЙ ФОСФОР',
+    shortLabel: 'ОТСЕЧКА',
+    subtitle: 'МЕТКИ ЗАСТЫВАЮТ НА МЕСТЕ ЗАСЕЧКИ ЛУЧА И БЫСТРО ГАСНУТ',
+    hudTag: 'ПРАВИЛО: ОТСЕЧКА (СТОП-КАДР МЕТОК + БЫСТРОЕ ЗАТУХАНИЕ)',
+    accentColor: '#2dd4bf',
+    borderColor: 0x0d9488,
+    frozenFastFade: true,
+    blipFadeMultiplier: WAVE_MODIFIERS_CONFIG.phosphorFreezeFadeMult,
   },
   {
     id: 'afterburner_raid',
@@ -154,6 +208,19 @@ export const WAVE_MODIFIER_DEFS: readonly WaveModifierDefinition[] = [
     extraReconFlights: WAVE_MODIFIER_PARAMS.reconHuntExtraFlights,
   },
 ];
+
+/**
+ * Проверка нахождения точки (x, y) за срезанным радиогоризонтом модификатора
+ */
+export function isOutsideLowHorizon(
+  modifier: ActiveWaveModifier | null | undefined,
+  x: number,
+  y: number,
+): boolean {
+  if (!modifier?.lowHorizonRadiusFactor) return false;
+  const dist = Math.hypot(x - GAME_CONFIG.radarX, y - GAME_CONFIG.radarY);
+  return dist > GAME_CONFIG.radarRadius * modifier.lowHorizonRadiusFactor;
+}
 
 /**
  * Проверка попадания координат (x, y) внутрь слепого сектора активного модификатора

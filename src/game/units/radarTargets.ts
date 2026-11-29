@@ -16,6 +16,7 @@ export function findTargetNear(
   x: number,
   y: number,
   minDist: number = GAME_CONFIG.selectionHitRadius,
+  getPos?: (target: GameTarget) => { x: number; y: number },
 ): GameTarget | null {
   let closest: GameTarget | null = null;
   let minD = minDist;
@@ -25,7 +26,8 @@ export function findTargetNear(
     if (target.isSubmerged && !target.isScanned) continue;
 
     if (target.alpha > 0.04) {
-      const d = Math.hypot(target.x - x, target.y - y);
+      const pos = getPos ? getPos(target) : target;
+      const d = Math.hypot(pos.x - x, pos.y - y);
       if (d < minD) {
         minD = d;
         closest = target;
@@ -103,11 +105,17 @@ export function disengageTarget(target: GameTarget): void {
 /**
  * Обновление физики движения, доворота курса и затухания люминофора цели
  */
-export function updateTargetMotion(target: GameTarget, dt: number): void {
+export function updateTargetMotion(
+  target: GameTarget,
+  dt: number,
+  fadeSpeedMultiplier = 1,
+): void {
+  const fadeStep = (dt * fadeSpeedMultiplier) / GAME_CONFIG.blipFadeDuration;
+
   // Спец-юниты и боссы управляются собственными изолированными менеджерами
   if (target.isJammer || target.isTerrainHugger || target.isBoss) {
     if (target.alpha > 0) {
-      target.alpha = Math.max(0, target.alpha - dt / GAME_CONFIG.blipFadeDuration);
+      target.alpha = Math.max(0, target.alpha - fadeStep);
     }
     return;
   }
@@ -168,7 +176,7 @@ export function updateTargetMotion(target: GameTarget, dt: number): void {
 
   // 4. Затухание люминофора
   if (target.alpha > 0) {
-    target.alpha = Math.max(0, target.alpha - dt / GAME_CONFIG.blipFadeDuration);
+    target.alpha = Math.max(0, target.alpha - fadeStep);
   }
 }
 
@@ -200,6 +208,7 @@ export interface SimulationStepResult {
 export function updateTargetsSimulation(
   targets: GameTarget[],
   dt: number,
+  fadeSpeedMultiplier = 1,
 ): SimulationStepResult {
   const events: TargetSimulationEvent[] = [];
   const targetsToRemove: GameTarget[] = [];
@@ -208,7 +217,7 @@ export function updateTargetsSimulation(
 
   for (let i = targets.length - 1; i >= 0; i--) {
     const target = targets[i];
-    updateTargetMotion(target, dt);
+    updateTargetMotion(target, dt, fadeSpeedMultiplier);
 
     // Босс контролирует собственную траекторию, фазы и атаки в своём модуле
     if (target.isBoss) continue;
