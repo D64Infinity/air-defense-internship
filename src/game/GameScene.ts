@@ -1,4 +1,5 @@
 import Phaser from 'phaser';
+import { track } from '../analytics';
 import {
   GAME_CONFIG,
   type DecisionChoice,
@@ -89,6 +90,11 @@ import {
   type AbilityDraftOverlay,
 } from './abilityOverlay';
 
+interface WaveMetrics {
+  damageTaken: number;
+  missedThreats: number;
+  friendlyFire: number;
+}
 
 export class GameScene extends Phaser.Scene {
   private static hasSeenBriefing = true; /* !!! ВРЕМЕННО TRUE !!! НЕ ТРОГАТЬ!!! */
@@ -172,6 +178,13 @@ export class GameScene extends Phaser.Scene {
   private isGameOver = false;
   private highScore = 0;
   private onboardingDecisionTargetIds = new Set<number>();
+  private waveMetrics: WaveMetrics = {
+    damageTaken: 0,
+    missedThreats: 0,
+    friendlyFire: 0,
+  };
+  private runNumber = 0;
+  private sessionStartedAt: number | null = null;
 
   // Таймеры эффектов
   private baseFlashTimer = 0;
@@ -279,6 +292,11 @@ export class GameScene extends Phaser.Scene {
     // 4. Главное меню с аутентичным 2.5D радаром и светосигнальными табло-клавишами (Вариант А)
     this.mainMenu = createMainMenu(this, {
       onStartCombat: () => {
+        this.sessionStartedAt = performance.now();
+        track('start_session', {
+          entry: 'main_menu',
+          device: GAME_CONFIG.isMobile ? 'mobile' : 'desktop',
+        });
         this.ambientBg.setVisible(true);
         this.radarRender.setVisible(true);
         this.hud.slideIn(450);
@@ -751,6 +769,12 @@ export class GameScene extends Phaser.Scene {
    */
   private startCombat(): void {
     this.isGameStarted = true;
+    this.runNumber++;
+    this.resetWaveMetrics();
+    track('run_started', {
+      run_number: this.runNumber,
+    });
+    this.trackWaveStarted('none');
     this.spawner.reset();
     this.waveModifiers.reset();
     this.abilities.reset();
@@ -785,6 +809,45 @@ export class GameScene extends Phaser.Scene {
     this.updateScoreBoard();
     this.drawHealthBar();
     this.syncAbilityWidget();
+  }
+
+  private resetWaveMetrics(): void {
+    this.waveMetrics = {
+      damageTaken: 0,
+      missedThreats: 0,
+      friendlyFire: 0,
+    };
+  }
+
+  private trackWaveStarted(modifier: string): void {
+    track('wave_started', {
+      wave: this.wave,
+      run_number: this.runNumber,
+      modifier,
+      is_special_wave: this.isSpecialWaveCurrent,
+    });
+  }
+
+  private trackWaveFinished(result: 'completed' | 'defeat'): void {
+    const penaltyActions =
+      this.waveMetrics.missedThreats + this.waveMetrics.friendlyFire;
+
+    track('wave_finished', {
+      wave: this.wave,
+      run_number: this.runNumber,
+      result,
+      damage_taken: this.waveMetrics.damageTaken,
+      base_health_remaining: this.baseHealth,
+      missed_threats: this.waveMetrics.missedThreats,
+      friendly_fire: this.waveMetrics.friendlyFire,
+      penalty_actions: penaltyActions,
+      score: this.scoring.score,
+    });
+  }
+
+  private getSessionDurationSeconds(fallback: number): number {
+    if (this.sessionStartedAt === null) return Math.round(fallback);
+    return Math.round((performance.now() - this.sessionStartedAt) / 1000);
   }
 
   private syncAbilityWidget(): void {
@@ -1086,6 +1149,17 @@ export class GameScene extends Phaser.Scene {
     this.updateTargetSelectionUI();
 
     const statsSnapshot = this.stats.snapshot;
+    this.trackWaveFinished('defeat');
+    track('game_over', {
+      wave: this.wave,
+      run_number: this.runNumber,
+      score: this.scoring.score,
+      active_run_seconds: Math.round(statsSnapshot.sessionTime),
+      session_seconds: this.getSessionDurationSeconds(statsSnapshot.sessionTime),
+      base_health_remaining: this.baseHealth,
+      missed_threats_total: statsSnapshot.threatsMissed,
+      friendly_fire_total: statsSnapshot.friendlyFireCount,
+    });
     const accuracy =
       statsSnapshot.totalDecisions > 0
         ? Math.round((statsSnapshot.correctDecisions / statsSnapshot.totalDecisions) * 100)
@@ -1116,6 +1190,15 @@ export class GameScene extends Phaser.Scene {
    * Перезапуск игры
    */
   private restartGame(autoStartCombat = true): void {
+    const statsSnapshot = this.stats.snapshot;
+    track('run_restart', {
+      reason: this.isGameOver ? 'after_defeat' : 'manual',
+      wave: this.wave,
+      run_number: this.runNumber,
+      score: this.scoring.score,
+      active_run_seconds: Math.round(statsSnapshot.sessionTime),
+      session_seconds: this.getSessionDurationSeconds(statsSnapshot.sessionTime),
+    });
     this.isPaused = false;
     this.soundSystem.stopAll();
     this.explosions = [];
@@ -1481,6 +1564,7 @@ export class GameScene extends Phaser.Scene {
     } else if (target.type === 'friend') {
       // Огонь по своим
       this.stats.recordFriendlyFire();
+      this.waveMetrics.friendlyFire++;
       this.waveHadFlaws = true;
       const penalty = this.scoring.applyFriendlyFirePenalty();
       this.armory.deductCredits(GAME_CONFIG.creditsFriendlyFirePenalty);
@@ -1725,6 +1809,7 @@ export class GameScene extends Phaser.Scene {
     if (target.type === 'friend') {
       // ОГОНЬ ПО СВОИМ: Дрон расстрелял союзника, принятого за ловушку!
       this.stats.recordFriendlyFire();
+      this.waveMetrics.friendlyFire++;
       this.waveHadFlaws = true;
       const penalty = this.scoring.applyFriendlyFirePenalty();
       this.armory.deductCredits(GAME_CONFIG.creditsFriendlyFirePenalty);
@@ -1893,6 +1978,7 @@ export class GameScene extends Phaser.Scene {
     switch (ev.type) {
       case 'missile_hit':
         this.stats.recordThreatMissed();
+        this.waveMetrics.missedThreats++;
         this.waveHadFlaws = true;
         this.scoring.resetStreak();
         this.applyBaseDamage(
@@ -1903,6 +1989,7 @@ export class GameScene extends Phaser.Scene {
 
       case 'bomber_bomb':
         this.stats.recordThreatMissed();
+        this.waveMetrics.missedThreats++;
         this.waveHadFlaws = true;
         this.scoring.resetStreak();
         this.applyBaseDamage(
@@ -1913,6 +2000,7 @@ export class GameScene extends Phaser.Scene {
 
       case 'terrain_hugger_hit':
         this.stats.recordThreatMissed();
+        this.waveMetrics.missedThreats++;
         this.waveHadFlaws = true;
         this.scoring.resetStreak();
         this.applyBaseDamage(
@@ -1966,6 +2054,7 @@ export class GameScene extends Phaser.Scene {
    * Применение урона базе с эффектом вспышки и проверкой Game Over
    */
   private applyBaseDamage(damage: number, feedback: string): void {
+    this.waveMetrics.damageTaken += damage;
     this.baseHealth = Math.max(0, this.baseHealth - damage);
     this.baseFlashTimer = 0.6;
     this.ambientBg.triggerBaseDamageFlash();
@@ -1990,6 +2079,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     if (this.waveTargetsToSpawn <= 0 && this.targets.length === 0 && !this.isGameOver) {
+      this.trackWaveFinished('completed');
       const completedSpecialWave = this.isSpecialWaveCurrent;
       this.wave++;
       if (this.wave >= 2) {
@@ -2004,6 +2094,8 @@ export class GameScene extends Phaser.Scene {
       }
 
       const activeMod = this.waveModifiers.rollForWave(this.wave, waveInit.isSpecialWave);
+      this.resetWaveMetrics();
+      this.trackWaveStarted(activeMod?.id ?? 'none');
 
       // Луч ускоряется с каждой волной (и учитывает направление/ускорение правила волны)
       this.radarRender.setWaveSpeed(
