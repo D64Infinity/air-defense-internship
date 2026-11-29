@@ -107,6 +107,59 @@ interface CrtNoiseSpeck {
   maxAlpha: number;
 }
 
+export const RADAR_VISUAL_CONFIG = {
+  diagonalAlpha: 0.08,
+  diagonalDashLen: 5,
+  diagonalGapLen: 7,
+  minorTickDegStep: 10,
+  bearingDashLen: 5,
+  bearingGapLen: 5,
+  bearingAlpha: 0.3,
+  vectorMinLen: 28,
+  vectorMaxLen: 68,
+  vectorSpeedScale: 0.9,
+  vectorAlpha: 0.78,
+  vectorFlowMinPxPerSec: 22,
+  vectorFlowSpeedScale: 0.55,
+} as const;
+
+/**
+ * Отрисовка пунктирного отрезка между двумя точками (с поддержкой анимации потока phaseOffset)
+ */
+function drawDashedLine(
+  g: Phaser.GameObjects.Graphics,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  dashLen: number,
+  gapLen: number,
+  phaseOffset = 0,
+): void {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const totalLen = Math.hypot(dx, dy);
+  if (totalLen <= 1) return;
+
+  const ux = dx / totalLen;
+  const uy = dy / totalLen;
+  const step = dashLen + gapLen;
+  const shift = ((phaseOffset % step) + step) % step;
+
+  g.beginPath();
+  if (shift > gapLen) {
+    const partialEnd = Math.min(totalLen, shift - gapLen);
+    g.moveTo(x1, y1);
+    g.lineTo(x1 + ux * partialEnd, y1 + uy * partialEnd);
+  }
+  for (let d = shift; d < totalLen; d += step) {
+    const end = Math.min(totalLen, d + dashLen);
+    g.moveTo(x1 + ux * d, y1 + uy * d);
+    g.lineTo(x1 + ux * end, y1 + uy * end);
+  }
+  g.strokePath();
+}
+
 /**
  * Фабрика рендера экрана радара (статическая сетка, луч и динамические слои)
  */
@@ -115,6 +168,7 @@ export function createRadarRender(
   options?: RadarRenderOptions,
 ): RadarRender {
   const staticGraphics = scene.add.graphics();
+  const staticGridLabels: Phaser.GameObjects.Text[] = [];
   const dynamicGraphics = scene.add.graphics();
   const hintLabelText = scene.add.text(0, 0, RADAR_ONBOARDING_CONFIG.acquireText, {
     fontFamily: '"Cascadia Mono", Consolas, monospace',
@@ -284,7 +338,13 @@ export function createRadarRender(
   const renderStaticGrid = (): void => {
     const { radarX, radarY, radarRadius, colors } = GAME_CONFIG;
 
+    staticGraphics.setDepth(0);
+    dynamicGraphics.setDepth(2);
     staticGraphics.clear();
+    while (staticGridLabels.length > 0) {
+      staticGridLabels.pop()?.destroy();
+    }
+
     staticGraphics.fillStyle(colors.radarBg, 0.88);
     staticGraphics.fillCircle(radarX, radarY, radarRadius);
 
@@ -295,7 +355,7 @@ export function createRadarRender(
       staticGraphics.lineStyle(
         isOuter ? 2 : 1,
         isOuter ? colors.radarBorder : colors.gridRing,
-        isOuter ? 0.9 : 0.2,
+        isOuter ? 0.9 : 0.22,
       );
       staticGraphics.strokeCircle(radarX, radarY, radarRadius * fraction);
     });
@@ -304,7 +364,7 @@ export function createRadarRender(
     staticGraphics.lineStyle(1, colors.dangerRing, 0.3);
     staticGraphics.strokeCircle(radarX, radarY, GAME_CONFIG.dangerCloseRadius);
 
-    // Оси
+    // Оси X и Y
     staticGraphics.lineStyle(1, colors.gridAxis, 0.22);
     staticGraphics.beginPath();
     staticGraphics.moveTo(radarX - radarRadius, radarY);
@@ -313,22 +373,100 @@ export function createRadarRender(
     staticGraphics.lineTo(radarX, radarY + radarRadius);
     staticGraphics.strokePath();
 
-    // Засечки по окружности
-    for (let deg = 0; deg < 360; deg += 30) {
+    // Тонкие пунктирные диагонали 45° для заполнения пустых квадрантов
+    staticGraphics.lineStyle(1, colors.gridAxis, RADAR_VISUAL_CONFIG.diagonalAlpha);
+    for (const deg of [45, 135]) {
+      const rad = Phaser.Math.DegToRad(deg);
+      const dx = Math.cos(rad) * (radarRadius - 6);
+      const dy = Math.sin(rad) * (radarRadius - 6);
+      drawDashedLine(
+        staticGraphics,
+        radarX - dx,
+        radarY - dy,
+        radarX + dx,
+        radarY + dy,
+        RADAR_VISUAL_CONFIG.diagonalDashLen,
+        RADAR_VISUAL_CONFIG.diagonalGapLen,
+      );
+    }
+
+    // Приборные микро-риски вдоль главных осей
+    staticGraphics.lineStyle(1, colors.gridRing, 0.24);
+    staticGraphics.beginPath();
+    for (let step = 1; step < 8; step++) {
+      const d = (radarRadius * step) / 8;
+      if (d <= GAME_CONFIG.baseRadius + 6) continue;
+      staticGraphics.moveTo(radarX + d, radarY - 3);
+      staticGraphics.lineTo(radarX + d, radarY + 3);
+      staticGraphics.moveTo(radarX - d, radarY - 3);
+      staticGraphics.lineTo(radarX - d, radarY + 3);
+      staticGraphics.moveTo(radarX - 3, radarY + d);
+      staticGraphics.lineTo(radarX + 3, radarY + d);
+      staticGraphics.moveTo(radarX - 3, radarY - d);
+      staticGraphics.lineTo(radarX + 3, radarY - d);
+    }
+    staticGraphics.strokePath();
+
+    // Градуированная шкала азимутов по периметру (шаг 10° / 30° / 90°)
+    for (let deg = 0; deg < 360; deg += RADAR_VISUAL_CONFIG.minorTickDegStep) {
       const rad = Phaser.Math.DegToRad(deg);
       const isMajor = deg % 90 === 0;
-      const tickLength = isMajor ? 10 : 5;
+      const isMid = deg % 30 === 0;
+      const tickLength = isMajor ? 11 : isMid ? 6 : 3;
+      const tickAlpha = isMajor ? 0.75 : isMid ? 0.34 : 0.16;
 
       const x1 = radarX + Math.cos(rad) * (radarRadius - tickLength);
       const y1 = radarY + Math.sin(rad) * (radarRadius - tickLength);
       const x2 = radarX + Math.cos(rad) * radarRadius;
       const y2 = radarY + Math.sin(rad) * radarRadius;
 
-      staticGraphics.lineStyle(1, colors.gridRing, isMajor ? 0.7 : 0.3);
+      staticGraphics.lineStyle(1, colors.gridRing, tickAlpha);
       staticGraphics.beginPath();
       staticGraphics.moveTo(x1, y1);
       staticGraphics.lineTo(x2, y2);
       staticGraphics.strokePath();
+    }
+
+    const gridLabelStyle: Phaser.Types.GameObjects.Text.TextStyle = {
+      fontFamily: '"Cascadia Mono", Consolas, monospace',
+      fontSize: '9px',
+      color: '#4ade80',
+      fontStyle: 'bold',
+      resolution: GAME_CONFIG.textResolution,
+    };
+
+    // Подписи колец дальности в километрах (согласовано с телеметрией: 1 px = 1 км)
+    for (const fraction of [0.25, 0.5, 0.75]) {
+      const km = Math.round(radarRadius * fraction);
+      const lbl = scene.add
+        .text(radarX + 5, radarY - radarRadius * fraction + 3, `${km} км`, gridLabelStyle)
+        .setOrigin(0, 0)
+        .setAlpha(0.36)
+        .setDepth(1);
+      staticGridLabels.push(lbl);
+    }
+
+    // Приборные азимуты по сторонам сектора
+    const azimuthSpecs: Array<{ text: string; angleDeg: number; ox: number; oy: number }> = [
+      { text: '000°', angleDeg: -90, ox: 0.5, oy: 0 },
+      { text: '090°', angleDeg: 0, ox: 1, oy: 0.5 },
+      { text: '180°', angleDeg: 90, ox: 0.5, oy: 1 },
+      { text: '270°', angleDeg: 180, ox: 0, oy: 0.5 },
+    ];
+    for (const az of azimuthSpecs) {
+      const rad = Phaser.Math.DegToRad(az.angleDeg);
+      const dist = radarRadius - 14;
+      const lbl = scene.add
+        .text(
+          Math.round(radarX + Math.cos(rad) * dist),
+          Math.round(radarY + Math.sin(rad) * dist),
+          az.text,
+          gridLabelStyle,
+        )
+        .setOrigin(az.ox, az.oy)
+        .setAlpha(0.45)
+        .setDepth(1);
+      staticGridLabels.push(lbl);
     }
   };
 
@@ -861,10 +999,77 @@ export function createRadarRender(
       }
     }
 
-    // 6. Маркер захвата выбранной цели [ · ]
+    // 6. Маркер захвата выбранной цели [ · ], пеленг от базы и вектор курса
     if (data.selectedTarget) {
-      const { x, y } = data.selectedTarget;
+      const target = data.selectedTarget;
+      const { x, y } = target;
       const s = 15;
+
+      // 6.1. Пунктирный пеленг от центра базы к выбранной цели
+      const dxBase = x - radarX;
+      const dyBase = y - radarY;
+      const distBase = Math.hypot(dxBase, dyBase);
+      if (distBase > 32) {
+        const bx = dxBase / distBase;
+        const by = dyBase / distBase;
+        dynamicGraphics.lineStyle(1, colors.selectedBox, RADAR_VISUAL_CONFIG.bearingAlpha);
+        drawDashedLine(
+          dynamicGraphics,
+          radarX + bx * 12,
+          radarY + by * 12,
+          x - bx * 17,
+          y - by * 17,
+          RADAR_VISUAL_CONFIG.bearingDashLen,
+          RADAR_VISUAL_CONFIG.bearingGapLen,
+        );
+      }
+
+      // 6.2. Прогнозный вектор курса цели и стрелка направления
+      const dirX = Math.cos(target.headingRad);
+      const dirY = Math.sin(target.headingRad);
+      const vecLen = Math.min(
+        RADAR_VISUAL_CONFIG.vectorMaxLen,
+        Math.max(
+          RADAR_VISUAL_CONFIG.vectorMinLen,
+          target.speed * RADAR_VISUAL_CONFIG.vectorSpeedScale,
+        ),
+      );
+      const startX = x + dirX * 16;
+      const startY = y + dirY * 16;
+      let endX = startX + dirX * vecLen;
+      let endY = startY + dirY * vecLen;
+
+      // Ограничиваем кончик вектора внутренней кромкой стекла радара
+      const endDistFromCenter = Math.hypot(endX - radarX, endY - radarY);
+      if (endDistFromCenter > radarRadius - 4) {
+        const shrink = Math.max(8, vecLen - (endDistFromCenter - (radarRadius - 4)));
+        endX = startX + dirX * shrink;
+        endY = startY + dirY * shrink;
+      }
+
+      const flowSpeed = Math.max(
+        RADAR_VISUAL_CONFIG.vectorFlowMinPxPerSec,
+        target.speed * RADAR_VISUAL_CONFIG.vectorFlowSpeedScale,
+      );
+      const flowOffset = data.timeNow * 0.001 * flowSpeed;
+      dynamicGraphics.lineStyle(1.4, colors.selectedBox, RADAR_VISUAL_CONFIG.vectorAlpha);
+      drawDashedLine(dynamicGraphics, startX, startY, endX, endY, 6, 4, flowOffset);
+
+      const backA = target.headingRad + Math.PI;
+      const arrowLen = 6;
+      dynamicGraphics.beginPath();
+      dynamicGraphics.moveTo(
+        endX + Math.cos(backA + 0.48) * arrowLen,
+        endY + Math.sin(backA + 0.48) * arrowLen,
+      );
+      dynamicGraphics.lineTo(endX, endY);
+      dynamicGraphics.lineTo(
+        endX + Math.cos(backA - 0.48) * arrowLen,
+        endY + Math.sin(backA - 0.48) * arrowLen,
+      );
+      dynamicGraphics.strokePath();
+
+      // 6.3. Угловая рамка захвата [ · ]
       dynamicGraphics.lineStyle(1.5, colors.selectedBox, 0.95);
 
       dynamicGraphics.beginPath();
@@ -1019,6 +1224,9 @@ export function createRadarRender(
     setVisible: (visible: boolean) => {
       staticGraphics.setVisible(visible);
       dynamicGraphics.setVisible(visible);
+      for (const lbl of staticGridLabels) {
+        lbl.setVisible(visible);
+      }
       if (!visible) hintLabelText.setVisible(false);
     },
   };
