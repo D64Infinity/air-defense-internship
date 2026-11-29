@@ -71,6 +71,11 @@ import {
   createSupersonicReconManager,
   type SupersonicReconManager,
   SUPERSONIC_RECON_CONFIG,
+  createBossWaveManager,
+  type BossWaveManager,
+  type BossWaveContext,
+  isBossWaveNumber,
+  BOSS_CONFIG,
 } from './units';
 import {
   createWaveModifierManager,
@@ -131,8 +136,11 @@ export class GameScene extends Phaser.Scene {
   private terrainHugger: TerrainHuggerManager = createTerrainHuggerManager();
   private supersonicRecon: SupersonicReconManager = createSupersonicReconManager();
   private weatherFront: WeatherFrontManager = createWeatherFrontManager();
+  private bossManager: BossWaveManager = createBossWaveManager();
   private waveModifiers: WaveModifierManager = createWaveModifierManager();
   private abilities: AbilityManager = createAbilityManager();
+  private domeHitBossCurrentActivation = false;
+  private isBossWaveCurrent = false;
   private abilityWidget!: AbilityButtonWidget;
   private abilityDraftOverlay!: AbilityDraftOverlay;
   private pendingWaveBanner: {
@@ -239,6 +247,9 @@ export class GameScene extends Phaser.Scene {
     this.nextReconDelay = -1;
     this.hadReconLastWave = false;
     this.reconFlightsRemaining = 0;
+    this.bossManager.reset();
+    this.isBossWaveCurrent = false;
+    this.domeHitBossCurrentActivation = false;
     this.waveModifiers.reset();
     this.abilities.reset();
     this.pendingWaveBanner = null;
@@ -342,7 +353,7 @@ export class GameScene extends Phaser.Scene {
         }
 
         const found = findTargetNear(this.targets, x, y);
-        if (found && this.jammerAircraft.isTargetJammed(found)) {
+        if (found && this.isTargetJammedByEW(found)) {
           this.soundSystem.playDenyClick();
           this.showFeedback(
             '[ОТКАЗ] СИГНАЛ ПОДАВЛЕН РЭБ! ЗАХВАТ ЦЕЛИ НЕВОЗМОЖЕН',
@@ -438,7 +449,7 @@ export class GameScene extends Phaser.Scene {
     const activeModifier = this.waveModifiers.current;
     const onboardingActive = this.isOnboardingActive();
 
-    if (!this.tacticalEvents.isSpecialWaveActive()) {
+    if (!this.tacticalEvents.isSpecialWaveActive() && !this.bossManager.isActive) {
       const newTarget = this.spawner.update(
         targetDt,
         this.wave,
@@ -570,6 +581,9 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.supersonicRecon.update(targetDt);
+    if (this.bossManager.isActive) {
+      this.bossManager.update(targetDt, this.createBossContext());
+    }
 
     const onboardingStage: OnboardingStage =
       onboardingActive && this.selectedTarget === null ? 'acquire' : 'none';
@@ -590,6 +604,7 @@ export class GameScene extends Phaser.Scene {
       terrainHugger: this.terrainHugger,
       supersonicRecon: this.supersonicRecon,
       weatherFront: this.weatherFront,
+      bossManager: this.bossManager,
       waveModifier: activeModifier,
       abilityPulseProgress: this.abilities.pulseProgress,
       abilityStasisActive: this.abilities.stasisRemaining > 0,
@@ -618,8 +633,8 @@ export class GameScene extends Phaser.Scene {
     this.barrageSalvo.reset();
     this.barrageTimer = 0;
 
-    // В особой волне любые побочные события и спец-юниты строго отключены
-    if (this.isSpecialWaveCurrent) {
+    // В особой волне и босс-волне любые побочные события и спец-юниты строго отключены
+    if (this.isSpecialWaveCurrent || this.isBossWaveCurrent) {
       this.nextBarrageDelay = -1;
       return;
     }
@@ -644,8 +659,8 @@ export class GameScene extends Phaser.Scene {
     this.jammerAircraft.reset();
     this.jammerTimer = 0;
 
-    // В особой волне любые побочные события и спец-юниты строго отключены
-    if (this.isSpecialWaveCurrent) {
+    // В особой волне и босс-волне любые побочные события и спец-юниты строго отключены
+    if (this.isSpecialWaveCurrent || this.isBossWaveCurrent) {
       this.nextJammerDelay = -1;
       return;
     }
@@ -673,8 +688,8 @@ export class GameScene extends Phaser.Scene {
     this.terrainHugger.reset();
     this.terrainHuggerTimer = 0;
 
-    // В особой волне любые побочные события и спец-юниты строго отключены
-    if (this.isSpecialWaveCurrent) {
+    // В особой волне и босс-волне любые побочные события и спец-юниты строго отключены
+    if (this.isSpecialWaveCurrent || this.isBossWaveCurrent) {
       this.nextTerrainHuggerDelay = -1;
       return;
     }
@@ -702,8 +717,8 @@ export class GameScene extends Phaser.Scene {
     this.weatherFront.reset();
     this.weatherFrontTimer = 0;
 
-    // В особой волне любые побочные события и спец-юниты строго отключены
-    if (this.isSpecialWaveCurrent) {
+    // В особой волне и босс-волне любые побочные события и спец-юниты строго отключены
+    if (this.isSpecialWaveCurrent || this.isBossWaveCurrent) {
       this.nextWeatherFrontDelay = -1;
       return;
     }
@@ -731,8 +746,8 @@ export class GameScene extends Phaser.Scene {
     this.supersonicRecon.reset();
     this.reconTimer = 0;
 
-    // В особой волне любые побочные события и спец-юниты строго отключены
-    if (this.isSpecialWaveCurrent) {
+    // В особой волне и босс-волне любые побочные события и спец-юниты строго отключены
+    if (this.isSpecialWaveCurrent || this.isBossWaveCurrent) {
       this.nextReconDelay = -1;
       this.reconFlightsRemaining = 0;
       return;
@@ -890,6 +905,51 @@ export class GameScene extends Phaser.Scene {
 
     for (let i = this.targets.length - 1; i >= 0; i--) {
       const target = this.targets[i];
+      const distToBase = getDistToBase(target.x, target.y);
+      if (distToBase > domeRadius) continue;
+
+      if (target.isBoss) {
+        if (!this.domeHitBossCurrentActivation) {
+          this.domeHitBossCurrentActivation = true;
+          const bossTitle = this.bossManager.activeTitle ?? 'ОСОБАЯ ЦЕЛЬ';
+          const hit = this.bossManager.onHit(target, this.createBossContext(), true);
+          this.bossManager.onDomePushBack();
+          target.isTargeted = false;
+
+          const pan = Phaser.Math.Clamp(
+            (target.x - GAME_CONFIG.radarX) / GAME_CONFIG.radarRadius,
+            -1,
+            1,
+          );
+          if (hit.killed) {
+            this.explosions.push(createExplosion(target.x, target.y, true));
+            this.ambientBg.triggerExplosionFlash('boss');
+            this.soundSystem.playExplosion('boss', pan);
+            this.showFeedback(
+              `[КУПОЛ ПВО] БОСС УНИЧТОЖЕН (${bossTitle})`,
+              GAME_CONFIG.colors.text.gold,
+            );
+            this.alerts.showInterceptAlert({
+              unitType: 'boss',
+              points: 0,
+              credits: 0,
+              byAbility: true,
+              bonusNote: bossTitle,
+            });
+            this.removeTarget(target);
+          } else {
+            this.explosions.push(createExplosion(target.x, target.y, false));
+            this.soundSystem.playExplosion('missile', pan);
+            this.showFeedback(
+              `[КУПОЛ ПВО] УДАР ПО БРОНЕ БОССА (${hit.remainingHp}/${hit.maxHp})`,
+              GAME_CONFIG.colors.text.gold,
+            );
+            this.updateScoreBoard();
+          }
+        }
+        continue;
+      }
+
       if (
         target.type !== 'missile' &&
         target.type !== 'terrain_hugger' &&
@@ -897,9 +957,6 @@ export class GameScene extends Phaser.Scene {
       ) {
         continue;
       }
-
-      const distToBase = getDistToBase(target.x, target.y);
-      if (distToBase > domeRadius) continue;
 
       this.explosions.push(createExplosion(target.x, target.y, true));
       this.ambientBg.triggerExplosionFlash(target.type);
@@ -971,6 +1028,7 @@ export class GameScene extends Phaser.Scene {
 
     switch (activated.id) {
       case 'radar_pulse': {
+        this.bossManager.clearHazards();
         for (const t of this.targets) {
           t.isScanned = true;
           t.alpha = 1.0;
@@ -998,6 +1056,7 @@ export class GameScene extends Phaser.Scene {
       }
 
       case 'defense_dome': {
+        this.domeHitBossCurrentActivation = false;
         this.ambientBg.triggerExplosionFlash('missile');
         this.showFeedback(
           `[КУПОЛ ПВО] ЗАЩИТНЫЙ БАРЬЕР АКТИВЕН НА ${ABILITY_CONFIG.domeDurationSec} СЕК!`,
@@ -1009,6 +1068,7 @@ export class GameScene extends Phaser.Scene {
 
       case 'emp_sweep': {
         this.jammerAircraft.suppress(ABILITY_CONFIG.empJammerSuppressSec);
+        this.bossManager.clearHazards();
         const decoys = this.targets.filter((t) => t.type === 'decoy');
         for (const d of decoys) {
           this.explosions.push(createExplosion(d.x, d.y, false));
@@ -1226,6 +1286,9 @@ export class GameScene extends Phaser.Scene {
     this.nextReconDelay = -1;
     this.hadReconLastWave = false;
     this.reconFlightsRemaining = 0;
+    this.bossManager.reset();
+    this.isBossWaveCurrent = false;
+    this.domeHitBossCurrentActivation = false;
     this.waveModifiers.reset();
     this.abilities.reset();
     this.pendingWaveBanner = null;
@@ -1260,7 +1323,7 @@ export class GameScene extends Phaser.Scene {
    */
   private startScanning(): void {
     if (!this.selectedTarget || this.isGameOver || this.armory.isScanning) return;
-    if (this.jammerAircraft.isTargetJammed(this.selectedTarget)) {
+    if (this.isTargetJammedByEW(this.selectedTarget)) {
       this.soundSystem.playDenyClick();
       this.showFeedback(
         '[ОТКАЗ] СИГНАЛ ПОДАВЛЕН РЭБ! СКАНИРОВАНИЕ НЕВОЗМОЖНО',
@@ -1367,7 +1430,7 @@ export class GameScene extends Phaser.Scene {
    */
   private resolveDecision(choice: DecisionChoice): void {
     if (!this.selectedTarget || this.isGameOver) return;
-    if (this.jammerAircraft.isTargetJammed(this.selectedTarget)) {
+    if (this.isTargetJammedByEW(this.selectedTarget)) {
       this.soundSystem.playDenyClick();
       this.showFeedback(
         '[ОТКАЗ] СИГНАЛ ПОДАВЛЕН РЭБ! ЗАХВАТ СУО СОРВАН',
@@ -1379,6 +1442,14 @@ export class GameScene extends Phaser.Scene {
 
     // 1. Пометка цели (Свой / Помеха) без немедленного удаления с карты
     if (choice === 'friend' || choice === 'ignore') {
+      if (target.isBoss) {
+        this.soundSystem.playDenyClick();
+        this.showFeedback(
+          '[СУО] ОСОБАЯ УГРОЗА — ПРИМЕНИТЕ ПЕРЕХВАТ [2]!',
+          GAME_CONFIG.colors.text.warning,
+        );
+        return;
+      }
       if (target.eventTriggered) {
         this.soundSystem.playDenyClick();
         this.showFeedback(
@@ -1453,15 +1524,79 @@ export class GameScene extends Phaser.Scene {
   private handleInterceptorImpact(target: GameTarget): void {
     if (!this.targets.includes(target)) return;
 
-    // Эффект взрыва: для техники - с ударной волной, для ловушки - только вспышка
-    const hasShockwave = target.type !== 'decoy';
-    this.explosions.push(createExplosion(target.x, target.y, hasShockwave));
-    this.ambientBg.triggerExplosionFlash(target.type);
     const pan = Phaser.Math.Clamp(
       (target.x - GAME_CONFIG.radarX) / GAME_CONFIG.radarRadius,
       -1,
       1,
     );
+
+    if (target.isBoss) {
+      const bossTitle = this.bossManager.activeTitle ?? 'ОСОБАЯ ЦЕЛЬ';
+      const hit = this.bossManager.onHit(target, this.createBossContext());
+      target.isTargeted = false;
+
+      if (hit.blocked) {
+        this.explosions.push(createExplosion(target.x, target.y, false));
+        this.soundSystem.playExplosion('decoy', pan);
+        this.showFeedback(
+          hit.feedback ?? '[ЛТЦ / РЭБ!] УДАР ОТРАЖЁН ЗАЩИТОЙ БОССА!',
+          GAME_CONFIG.colors.text.warning,
+        );
+        this.updateScoreBoard();
+        this.updateTargetSelectionUI();
+        return;
+      }
+
+      if (!hit.killed) {
+        this.explosions.push(createExplosion(target.x, target.y, false));
+        this.soundSystem.playExplosion('missile', pan);
+        const hitCr = this.grantWaveAdjustedCredits(BOSS_CONFIG.hitCreditsBonus);
+        this.grantAbilityCharge(0.5);
+        this.showFeedback(
+          `[ПРОБИТИЕ!] ${bossTitle}: БРОНЯ ${hit.remainingHp}/${hit.maxHp} (+${hitCr} CR)`,
+          GAME_CONFIG.colors.text.gold,
+        );
+        this.updateScoreBoard();
+        this.updateTargetSelectionUI();
+        return;
+      }
+
+      this.explosions.push(createExplosion(target.x, target.y, true));
+      this.ambientBg.triggerExplosionFlash('boss');
+      this.soundSystem.playExplosion('boss', pan);
+
+      const { points } = this.scoring.addThreatScore(
+        getDistToBase(target.x, target.y),
+        GAME_CONFIG.radarRadius,
+      );
+      const totalScore = points + BOSS_CONFIG.killScoreBonus;
+      this.scoring.addDirectScore(BOSS_CONFIG.killScoreBonus);
+      const totalCredits = this.grantWaveAdjustedCredits(
+        BOSS_CONFIG.killCreditsBonus,
+      );
+      this.grantAbilityCharge(BOSS_CONFIG.killAbilityCharge);
+      this.stats.recordBomberIntercept();
+
+      this.showFeedback(
+        `[ПОБЕДА!] ${bossTitle} УНИЧТОЖЕН (+${totalScore}, +${totalCredits} CR)`,
+        GAME_CONFIG.colors.text.success,
+      );
+      this.alerts.showInterceptAlert({
+        unitType: 'boss',
+        points: totalScore,
+        credits: totalCredits,
+        isLongRange: true,
+        bonusNote: bossTitle,
+      });
+      this.updateScoreBoard();
+      this.removeTarget(target);
+      return;
+    }
+
+    // Эффект взрыва: для техники - с ударной волной, для ловушки - только вспышка
+    const hasShockwave = target.type !== 'decoy';
+    this.explosions.push(createExplosion(target.x, target.y, hasShockwave));
+    this.ambientBg.triggerExplosionFlash(target.type);
     this.soundSystem.playExplosion(target.type, pan);
 
     if (target.type === 'missile' || target.type === 'bomber') {
@@ -1683,7 +1818,8 @@ export class GameScene extends Phaser.Scene {
         t.type === 'missile' ||
         t.type === 'bomber' ||
         t.type === 'jammer' ||
-        t.type === 'terrain_hugger',
+        t.type === 'terrain_hugger' ||
+        t.type === 'boss',
     );
   }
 
@@ -1889,6 +2025,7 @@ export class GameScene extends Phaser.Scene {
       scansAvailable: this.armory.scansAvailable,
       interceptorCost: this.armory.interceptorCost,
       waveModifier: this.waveModifiers.current,
+      bossStatus: this.bossManager.getHudStatus(),
     });
   }
 
@@ -2067,6 +2204,56 @@ export class GameScene extends Phaser.Scene {
     }
   }
 
+  private isTargetJammedByEW(target: GameTarget): boolean {
+    return (
+      this.jammerAircraft.isTargetJammed(target) ||
+      this.bossManager.isTargetObscured(target)
+    );
+  }
+
+  private createBossContext(): BossWaveContext {
+    return {
+      wave: this.wave,
+      spawnMissileFrom: (x, y, headingRad, speedMultiplier, options) => {
+        const missile = this.spawner.spawnMissileFrom(
+          x,
+          y,
+          headingRad,
+          this.wave,
+          speedMultiplier,
+          options,
+        );
+        this.targets.push(missile);
+        return missile;
+      },
+      spawnDecoyFrom: (x, y, headingRad, speed) => {
+        const decoy = this.spawner.spawnDecoyFrom(x, y, headingRad, speed);
+        this.targets.push(decoy);
+        return decoy;
+      },
+      onBaseDamage: (damage, feedback) => {
+        this.stats.recordThreatMissed();
+        this.waveMetrics.missedThreats++;
+        this.waveHadFlaws = true;
+        this.scoring.resetStreak();
+        this.applyBaseDamage(damage, feedback);
+      },
+      onWarningPing: () => this.soundSystem.playSalvoAlert(),
+      onAlert: (message, color = GAME_CONFIG.colors.text.warning) => {
+        this.showFeedback(message, color);
+        this.updateScoreBoard();
+        this.updateTelemetry();
+      },
+      onDropSelection: (target) => {
+        if (this.selectedTarget === target) {
+          this.selectedTarget = null;
+          this.updateTargetSelectionUI();
+        }
+        this.armory.cancelScanIfTarget(target);
+      },
+    };
+  }
+
   /**
    * Проверка перехода к следующей волне
    */
@@ -2085,17 +2272,25 @@ export class GameScene extends Phaser.Scene {
       if (this.wave >= 2) {
         GameScene.hasGraduatedOnboarding = true;
       }
-      this.waveTargetsToSpawn =
-        GAME_CONFIG.waveTargetsBase + this.wave * GAME_CONFIG.waveTargetsIncrement;
+      const isBossWave = isBossWaveNumber(this.wave);
+      this.isBossWaveCurrent = isBossWave;
+      this.domeHitBossCurrentActivation = false;
+
+      this.waveTargetsToSpawn = isBossWave
+        ? 0
+        : GAME_CONFIG.waveTargetsBase + this.wave * GAME_CONFIG.waveTargetsIncrement;
       const waveInit = this.tacticalEvents.startWave(this.wave, this.waveTargetsToSpawn);
       this.isSpecialWaveCurrent = waveInit.isSpecialWave;
       if (waveInit.isSpecialWave && waveInit.specialWaveTargetsCount) {
         this.waveTargetsToSpawn = waveInit.specialWaveTargetsCount;
       }
 
-      const activeMod = this.waveModifiers.rollForWave(this.wave, waveInit.isSpecialWave);
+      const activeMod = this.waveModifiers.rollForWave(
+        this.wave,
+        waveInit.isSpecialWave || isBossWave,
+      );
       this.resetWaveMetrics();
-      this.trackWaveStarted(activeMod?.id ?? 'none');
+      this.trackWaveStarted(isBossWave ? 'boss_wave' : activeMod?.id ?? 'none');
 
       // Луч ускоряется с каждой волной (и учитывает направление/ускорение правила волны)
       this.radarRender.setWaveSpeed(
@@ -2165,14 +2360,48 @@ export class GameScene extends Phaser.Scene {
       }
       this.waveHadFlaws = false;
 
-      this.soundSystem.playWaveTransition(isCleanWave);
+      let bossBannerLines: string[] | null = null;
+      if (isBossWave) {
+        const bossAmmoBonus = this.armory.addBonusInterceptors(BOSS_CONFIG.ammoReserveGrant);
+        const bossTarget = this.bossManager.startWave(this.wave, this.createBossContext());
+        this.targets.push(bossTarget);
+        const bossStatus = this.bossManager.getHudStatus();
+        this.soundSystem.playSalvoAlert();
+        bossBannerLines = [
+          `ВОЛНА ${this.wave}: ОСОБАЯ УГРОЗА`,
+          bossStatus?.title ?? 'БОСС СЕКТОРА',
+          bossStatus?.subtitle ?? '',
+          bossAmmoBonus > 0
+            ? `★ РЕЗЕРВ ПВО: +${bossAmmoBonus} РАКЕТЫ В БК | +${waveCredits} CR ★`
+            : `★ СНАБЖЕНИЕ: БК ПОЛОН | +${waveCredits} CR ★`,
+          ...bonusLines,
+        ].filter(Boolean);
+        this.hud.showNotification(
+          `[ ВНИМАНИЕ: ${bossStatus?.title ?? 'БОСС'} — СЛЕДИТЕ ЗА ОКНОМ ПЕРЕХВАТА! ]`,
+          5.0,
+        );
+      } else {
+        this.soundSystem.playWaveTransition(isCleanWave);
+      }
+
       this.updateScoreBoard();
       this.updateTargetSelectionUI();
       this.syncAbilityWidget();
 
       const offerAbilityDraft = this.abilities.shouldOfferDraftOnWave(this.wave);
 
-      if (waveInit.isSpecialWave && waveInit.bannerTitle && waveInit.bannerSubtitle) {
+      if (bossBannerLines) {
+        if (offerAbilityDraft) {
+          this.pendingWaveBanner = { text: bossBannerLines.join('\n'), mod: null };
+          this.abilityDraftOverlay.show(
+            this.abilities.rollDraftChoices(),
+            this.wave,
+            this.abilities.activeAbility,
+          );
+        } else {
+          this.showWaveBanner(bossBannerLines.join('\n'));
+        }
+      } else if (waveInit.isSpecialWave && waveInit.bannerTitle && waveInit.bannerSubtitle) {
         const lines = [
           waveInit.bannerTitle,
           waveInit.bannerSubtitle,

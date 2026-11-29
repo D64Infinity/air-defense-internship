@@ -80,6 +80,7 @@ export const TARGET_MANEUVERS: Record<TargetType, (target: GameTarget) => void> 
   },
   terrain_hugger: () => {},
   supersonic_recon: () => {},
+  boss: () => {},
 };
 
 /**
@@ -103,8 +104,8 @@ export function disengageTarget(target: GameTarget): void {
  * Обновление физики движения, доворота курса и затухания люминофора цели
  */
 export function updateTargetMotion(target: GameTarget, dt: number): void {
-  // Самолёт РЭБ и штурмовик ПМВ управляются собственными изолированными менеджерами
-  if (target.isJammer || target.isTerrainHugger) {
+  // Спец-юниты и боссы управляются собственными изолированными менеджерами
+  if (target.isJammer || target.isTerrainHugger || target.isBoss) {
     if (target.alpha > 0) {
       target.alpha = Math.max(0, target.alpha - dt / GAME_CONFIG.blipFadeDuration);
     }
@@ -208,6 +209,9 @@ export function updateTargetsSimulation(
   for (let i = targets.length - 1; i >= 0; i--) {
     const target = targets[i];
     updateTargetMotion(target, dt);
+
+    // Босс контролирует собственную траекторию, фазы и атаки в своём модуле
+    if (target.isBoss) continue;
 
     const distToBase = getDistToBase(target.x, target.y);
 

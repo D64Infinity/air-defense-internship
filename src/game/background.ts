@@ -173,6 +173,14 @@ export class AmbientBackground {
           age: 0,
         };
         break;
+      case 'boss':
+        this.activeFlash = {
+          color: colors.dangerRing, // мощный аварийно-огненный отсвет поражения босса
+          maxAlpha: 0.52,
+          duration: 0.60,
+          age: 0,
+        };
+        break;
     }
   }
 

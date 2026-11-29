@@ -223,6 +223,14 @@ export function createAlertManager(scene: Phaser.Scene): AlertManager {
       bgColor = alerts.bgInfo;
       borderColor = alerts.borderInfo;
       pipColor = alerts.pipInfo;
+    } else if (data.unitType === 'boss') {
+      title = `[ БОСС ЛИКВИДИРОВАН ] ${data.bonusNote ?? 'ОСОБАЯ УГРОЗА'}`;
+      outcome = `+${data.points} ОЧК | +${data.credits} CR | СЕКТОР ЧИСТ`;
+      titleColor = text.gold;
+      outcomeColor = text.friendlyBonus;
+      bgColor = alerts.bgGold;
+      borderColor = alerts.borderGold;
+      pipColor = alerts.pipGold;
     } else if (data.unitType === 'friend') {
       title = '[ ТРЕВОГА ] ОГОНЬ ПО СВОИМ: СОЮЗНИК!';
       outcome = `${data.points} ОЧК | ${data.credits} CR | СЕРИЯ СБРОШЕНА`;

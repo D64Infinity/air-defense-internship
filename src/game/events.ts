@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { GameTarget } from './gameConfig';
 import type { TargetSpawner } from './spawner';
+import { isBossWaveNumber } from './units/bosses';
 
 const MANEUVER_SWARM_ECHELONS = 3;
 const MANEUVER_SWARM_MISSILES_PER_ECHELON = 6;
@@ -398,6 +399,12 @@ export function createTacticalEventsManager(
     swarm.active = false;
     swarm.step = 'idle';
     swarm.trackedTargetIds.clear();
+
+    // На гарантированных босс-волнах (4, 8, 12...) не запускаем случайные залпы и прорывы
+    if (isBossWaveNumber(wave)) {
+      wavesSinceLastSwarm++;
+      return { isSpecialWave: false };
+    }
 
     // 1. Оценка генерального события: «Манёвренный прорыв» (с 4-й волны, шанс 12%, кулдаун минимум 3 волны)
     const swarmCfg = EVENT_CONFIG.general.maneuverSwarm;

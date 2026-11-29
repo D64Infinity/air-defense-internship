@@ -13,6 +13,7 @@ import {
   type DutyArchiveData,
 } from './archive';
 import type { ActiveWaveModifier, WaveModifierId } from './waveModifiers';
+import type { BossStatusInfo } from './units/bosses';
 
 export type { GameSessionStats };
 
@@ -1180,6 +1181,7 @@ export interface ScoreBoardData {
   scansAvailable: number;
   interceptorCost?: number;
   waveModifier?: ActiveWaveModifier | null;
+  bossStatus?: BossStatusInfo | null;
 }
 
 export interface TargetSelectionData {
@@ -2038,37 +2040,56 @@ export function createHud(
   });
 
   let lastDisplayedModifierKey = '__init__';
-  const renderWaveModifierDisplay = (modifier: ActiveWaveModifier | null) => {
-    const nextKey = modifier ? modifier.id : 'standby';
+  const renderWaveModifierDisplay = (
+    modifier: ActiveWaveModifier | null,
+    bossStatus: BossStatusInfo | null = null,
+  ) => {
+    const nextKey = bossStatus
+      ? `boss_${bossStatus.id}_${bossStatus.hp}_${bossStatus.vulnerable ? '1' : '0'}`
+      : modifier
+        ? modifier.id
+        : 'standby';
     if (nextKey === lastDisplayedModifierKey) return;
     lastDisplayedModifierKey = nextKey;
 
     const half = mdSize / 2;
-    const borderCol = modifier ? modifier.borderColor : 0x1e3a2f;
-    const accentHex = modifier ? modifier.accentColor : '#64748b';
+    const bossAccentHex = bossStatus
+      ? bossStatus.vulnerable
+        ? '#4ade80'
+        : '#f87171'
+      : null;
+    const bossBorderCol = bossStatus
+      ? bossStatus.vulnerable
+        ? 0x22c55e
+        : 0xef4444
+      : null;
+
+    const borderCol = bossBorderCol ?? (modifier ? modifier.borderColor : 0x1e3a2f);
+    const accentHex = bossAccentHex ?? (modifier ? modifier.accentColor : '#64748b');
+    const isHighlighted = Boolean(bossStatus || modifier);
 
     miniDisplayBg.clear();
     // Внешняя рамка приборного окна
     miniDisplayBg.fillStyle(0x030c09, 0.96);
     miniDisplayBg.fillRoundedRect(mdX - half, mdY - half, mdSize, mdSize, 4);
 
-    if (modifier) {
+    if (isHighlighted) {
       miniDisplayBg.fillStyle(borderCol, 0.09);
       miniDisplayBg.fillRoundedRect(mdX - half, mdY - half, mdSize, mdSize, 4);
     }
 
     // Тонкие сканлайны CRT внутри мини-экрана
-    miniDisplayBg.lineStyle(1, modifier ? borderCol : 0x22c55e, modifier ? 0.1 : 0.04);
+    miniDisplayBg.lineStyle(1, isHighlighted ? borderCol : 0x22c55e, isHighlighted ? 0.1 : 0.04);
     for (let sy = mdY - half + 5; sy < mdY + half - 3; sy += 4) {
       miniDisplayBg.lineBetween(mdX - half + 3, sy, mdX + half - 3, sy);
     }
 
-    miniDisplayBg.lineStyle(1.5, borderCol, modifier ? 0.92 : 0.6);
+    miniDisplayBg.lineStyle(1.5, borderCol, isHighlighted ? 0.92 : 0.6);
     miniDisplayBg.strokeRoundedRect(mdX - half, mdY - half, mdSize, mdSize, 4);
 
     // Маленькие угловые засечки приборного мини-дисплея
     const c = 6;
-    miniDisplayBg.lineStyle(1.5, modifier ? borderCol : 0x334155, 0.95);
+    miniDisplayBg.lineStyle(1.5, isHighlighted ? borderCol : 0x334155, 0.95);
     miniDisplayBg.beginPath();
     miniDisplayBg.moveTo(mdX - half, mdY - half + c);
     miniDisplayBg.lineTo(mdX - half, mdY - half);
@@ -2085,12 +2106,17 @@ export function createHud(
     miniDisplayBg.strokePath();
 
     // Индикатор питания в правом верхнем углу рамки
-    miniDisplayBg.fillStyle(modifier ? borderCol : 0x22c55e, modifier ? 0.95 : 0.35);
+    miniDisplayBg.fillStyle(isHighlighted ? borderCol : 0x22c55e, isHighlighted ? 0.95 : 0.35);
     miniDisplayBg.fillCircle(mdX + half - 6, mdY - half + 6, 1.8);
 
-    // Иконка правила или дежурный крест ожидания
+    // Иконка босса, правила или дежурного креста ожидания
     miniDisplayIcon.clear();
-    if (modifier) {
+    if (bossStatus) {
+      miniDisplayIcon.lineStyle(1.6, borderCol, 0.95);
+      miniDisplayIcon.strokeCircle(mdX, mdY, 12);
+      miniDisplayIcon.fillStyle(borderCol, 0.85);
+      miniDisplayIcon.fillTriangle(mdX, mdY - 8, mdX - 7, mdY + 6, mdX + 7, mdY + 6);
+    } else if (modifier) {
       WAVE_MODIFIER_ICONS[modifier.id](miniDisplayIcon, mdX, mdY);
     } else {
       miniDisplayIcon.lineStyle(1, 0x334155, 0.7);
@@ -2104,17 +2130,29 @@ export function createHud(
     }
 
     miniDisplayLabel.setText(
-      modifier ? modifier.shortLabel : WAVE_MODIFIER_DISPLAY_CONFIG.standbyLabel,
+      bossStatus
+        ? `БОСС ${bossStatus.hp}/${bossStatus.maxHp}`
+        : modifier
+          ? modifier.shortLabel
+          : WAVE_MODIFIER_DISPLAY_CONFIG.standbyLabel,
     );
     miniDisplayLabel.setColor(accentHex);
 
     // Обновляем всплывающую контекстную подсказку для ховера
     miniTooltipTitle.setText(
-      modifier ? `[ ДИРЕКТИВА: ${modifier.title} ]` : '[ РЕЖИМ: ШТАТНЫЙ ]',
+      bossStatus
+        ? `[ БОСС: ${bossStatus.title} ]`
+        : modifier
+          ? `[ ДИРЕКТИВА: ${modifier.title} ]`
+          : '[ РЕЖИМ: ШТАТНЫЙ ]',
     );
-    miniTooltipTitle.setColor(modifier ? accentHex : '#94a3b8');
+    miniTooltipTitle.setColor(bossStatus ? accentHex : modifier ? accentHex : '#94a3b8');
     miniTooltipDesc.setText(
-      modifier ? modifier.subtitle : 'ОСОБЫХ ПРАВИЛ В ЭТОЙ ВОЛНЕ НЕТ',
+      bossStatus
+        ? bossStatus.subtitle
+        : modifier
+          ? modifier.subtitle
+          : 'ОСОБЫХ ПРАВИЛ В ЭТОЙ ВОЛНЕ НЕТ',
     );
 
     const tipW = Math.max(miniTooltipTitle.width, miniTooltipDesc.width) + 28;
@@ -2122,9 +2160,9 @@ export function createHud(
     miniTooltipBg.clear();
     miniTooltipBg.fillStyle(0x020b12, 0.97);
     miniTooltipBg.fillRoundedRect(-tipW, -tipH / 2, tipW, tipH, 4);
-    miniTooltipBg.lineStyle(1.4, modifier ? borderCol : 0x475569, 0.92);
+    miniTooltipBg.lineStyle(1.4, isHighlighted ? borderCol : 0x475569, 0.92);
     miniTooltipBg.strokeRoundedRect(-tipW, -tipH / 2, tipW, tipH, 4);
-    miniTooltipBg.fillStyle(modifier ? borderCol : 0x475569, 1);
+    miniTooltipBg.fillStyle(isHighlighted ? borderCol : 0x475569, 1);
     miniTooltipBg.fillRect(-tipW, -tipH / 2 + 4, 3, tipH - 8);
   };
   renderWaveModifierDisplay(null);
@@ -2844,7 +2882,7 @@ export function createHud(
       data.credits >= GAME_CONFIG.scanCost;
     buttons.buyScan.setEnabled(canBuyScan);
 
-    renderWaveModifierDisplay(data.waveModifier ?? null);
+    renderWaveModifierDisplay(data.waveModifier ?? null, data.bossStatus ?? null);
   };
 
   // Кэш последних строк и цветов телеметрии (чтобы не перерисовывать WebGL-текстуру текста каждый кадр)
@@ -2966,7 +3004,12 @@ export function createHud(
     let typeStr = 'ТИП:        [ НЕОПОЗНАН ]';
     let typeColor = '#94a3b8';
 
-    if (t.isScanned) {
+    if (t.isBoss) {
+      typeStr = t.bossVulnerable
+        ? 'СТАТУС:     [ ОКНО УЯЗВИМОСТИ! ]'
+        : 'СТАТУС:     [ ЗАЩИТА ЛТЦ / РЭБ ]';
+      typeColor = t.bossVulnerable ? '#4ade80' : '#f59e0b';
+    } else if (t.isScanned) {
       const cfg = GAME_CONFIG.targetTypes[t.type];
       const catTag =
         cfg.category === 'threat'
@@ -3030,10 +3073,17 @@ export function createHud(
       }
     }
 
-    // 3. Сигнал ЭПР (слабое отражение vs плотный силуэт при умеренной скорости)
+    // 3. Сигнал ЭПР (или шкала брони, если захвачен многофазный босс)
     let eprText = `СИГНАЛ ЭПР: ${t.signal}%`;
     let eprColor = '#cbd5e1';
-    if (showHints && t.signal < TELEMETRY_HINT_CONFIG.lowEprThreshold) {
+    if (t.isBoss) {
+      const hp = Math.max(0, t.bossHp ?? 0);
+      const maxHp = Math.max(1, t.bossMaxHp ?? 1);
+      const bar = `${'█'.repeat(hp)}${'░'.repeat(Math.max(0, maxHp - hp))}`;
+      eprText = `БРОНЯ:      [${bar}] ${hp}/${maxHp}`;
+      eprColor = t.bossVulnerable ? '#4ade80' : '#facc15';
+      drawTelemetryRowAccent(2, t.bossVulnerable ? 0x22c55e : 0xf59e0b);
+    } else if (showHints && t.signal < TELEMETRY_HINT_CONFIG.lowEprThreshold) {
       eprText += ' ▼ СЛАБЫЙ';
       eprColor = '#94a3b8';
       drawTelemetryRowAccent(2, 0x94a3b8);

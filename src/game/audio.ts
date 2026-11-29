@@ -1226,6 +1226,9 @@ export function createSoundSystem(): SoundSystem {
       case 'supersonic_recon':
         playTerrainHuggerExplosion(audioCtx, route, now);
         break;
+      case 'boss':
+        playBomberExplosion(audioCtx, route, now);
+        break;
       case 'friend':
         playFriendExplosion(audioCtx, route, now);
         break;

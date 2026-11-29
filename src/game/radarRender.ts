@@ -14,6 +14,7 @@ import {
   type TerrainHuggerManager,
   type SupersonicReconManager,
   type WeatherFrontManager,
+  type BossWaveManager,
 } from './units';
 import {
   type ActiveWaveModifier,
@@ -59,6 +60,7 @@ export interface RadarRenderData {
   terrainHugger?: TerrainHuggerManager;
   supersonicRecon?: SupersonicReconManager;
   weatherFront?: WeatherFrontManager;
+  bossManager?: BossWaveManager;
   waveModifier?: ActiveWaveModifier | null;
   abilityPulseProgress?: number | null;
   abilityStasisActive?: boolean;
@@ -291,7 +293,12 @@ export function createRadarRender(
           const isFreshSweep = target.alpha < 0.90;
           target.alpha = 1.0;
           if (isFreshSweep) {
-            if (!target.isJammer && !target.isTerrainHugger && !target.isRecon) {
+            if (
+              !target.isJammer &&
+              !target.isTerrainHugger &&
+              !target.isRecon &&
+              !target.isBoss
+            ) {
               let list = targetEchoes.get(target);
               if (!list) {
                 list = [];
@@ -940,11 +947,20 @@ export function createRadarRender(
 
     // 4. Метки целей (люминофор)
     for (const target of data.targets) {
-      // Самолёт РЭБ, штурмовик ПМВ и сверхзвуковой разведчик отрисовываются собственными менеджерами
-      if (target.isJammer || target.isTerrainHugger || target.isRecon) continue;
+      // Самолёт РЭБ, штурмовик ПМВ, сверхзвуковой разведчик и боссы отрисовываются собственными менеджерами
+      if (
+        target.isJammer ||
+        target.isTerrainHugger ||
+        target.isRecon ||
+        target.isBoss
+      ) {
+        continue;
+      }
 
-      // Проверка на экранирование конусом помех РЭБ
-      const isJammed = data.jammerAircraft?.isTargetJammed(target);
+      // Проверка на экранирование конусом помех РЭБ или дипольным облаком босса
+      const isJammed =
+        data.jammerAircraft?.isTargetJammed(target) ||
+        data.bossManager?.isTargetObscured(target);
       if (isJammed) {
         // Цель скрыта в шуме РЭБ: мерцающий микро-шум вместо чёткой боевой метки
         if (target.alpha > 0.05 && Math.random() < 0.28) {
@@ -1181,6 +1197,9 @@ export function createRadarRender(
 
     // 6.98. Сверхзвуковой разведчик-невидимка «Сокол»
     data.supersonicRecon?.render(dynamicGraphics);
+
+    // 6.99. Особый многофазный босс волны
+    data.bossManager?.render(dynamicGraphics);
 
     // 7. Эффекты взрывов и ударных волн
     renderExplosions(dynamicGraphics, data.explosions);

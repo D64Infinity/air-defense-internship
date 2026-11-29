@@ -156,6 +156,14 @@ export const GAME_CONFIG = {
       signalRange: [88, 96],
       headingJitter: 0.0,
     },
+    boss: {
+      label: 'Особая воздушная цель',
+      category: 'threat',
+      weight: 0, // Не спавнится общим рандомом, управляется модулями src/game/units/bosses/
+      speedRange: [22, 32],
+      signalRange: [90, 99],
+      headingJitter: 0.0,
+    },
   },
 
   // Цветовая палитра CRT-радара
@@ -280,6 +288,7 @@ export const GAME_CONFIG = {
 
 export type TargetType = keyof typeof GAME_CONFIG.targetTypes;
 export type DecisionChoice = 'friend' | 'threat' | 'ignore';
+export type BossId = 'boss_carrier' | 'boss_hypersonic' | 'boss_awacs';
 
 export interface GameTarget {
   id: number;
@@ -311,5 +320,11 @@ export interface GameTarget {
   isTerrainHugger?: boolean; // Флаг: низковысотный штурмовик огибания рельефа (ПМВ)
   isSubmerged?: boolean; // Флаг: цель находится в мёртвой зоне рельефа
   isRecon?: boolean; // Флаг: бонусный сверхзвуковой разведчик
+  isBoss?: boolean; // Флаг: особый многофазный босс-юнит волны
+  bossId?: BossId; // Идентификатор конкретного босса
+  bossHp?: number; // Текущая броня босса
+  bossMaxHp?: number; // Максимальная броня босса
+  bossVulnerable?: boolean; // Открыто ли окно уязвимости для перехвата
+  isBossPhantom?: boolean; // Флаг: фантомная/ретрансляторная метка босса
   eventTriggered?: boolean; // Флаг: для цели уже отработал мини-ивент развязки волны
 }

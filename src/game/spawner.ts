@@ -99,6 +99,32 @@ export interface TargetSpawner {
     maneuverDelaySec: number,
     wave: number,
   ) => GameTarget;
+
+  /**
+   * Спавн крылатой ракеты из произвольной точки и по заданному курсу (для залпов босса)
+   */
+  spawnMissileFrom: (
+    x: number,
+    y: number,
+    headingRad: number,
+    wave: number,
+    speedMultiplier?: number,
+    options?: {
+      maneuvering?: boolean;
+      flankOffsetRad?: number;
+      maneuverDelaySec?: number;
+    },
+  ) => GameTarget;
+
+  /**
+   * Спавн ложной цели (диполя) из произвольной точки (для защитного отстрела босса)
+   */
+  spawnDecoyFrom: (
+    x: number,
+    y: number,
+    headingRad: number,
+    speed?: number,
+  ) => GameTarget;
 }
 
 /**
@@ -411,10 +437,90 @@ export function createSpawner(): TargetSpawner {
     return null;
   };
 
+  const spawnMissileFrom = (
+    x: number,
+    y: number,
+    headingRad: number,
+    wave: number,
+    speedMultiplier = 1,
+    options?: {
+      maneuvering?: boolean;
+      flankOffsetRad?: number;
+      maneuverDelaySec?: number;
+    },
+  ): GameTarget => {
+    const typeCfg = GAME_CONFIG.targetTypes.missile;
+    const speed =
+      Phaser.Math.FloatBetween(typeCfg.speedRange[0], typeCfg.speedRange[1]) *
+      calculateWaveSpeedFactor(wave) *
+      speedMultiplier;
+    const signal = Math.round(
+      Phaser.Math.FloatBetween(typeCfg.signalRange[0], typeCfg.signalRange[1]),
+    );
+    const launchHeading =
+      headingRad + (options?.maneuvering ? options.flankOffsetRad ?? 0 : 0);
+    let headingDeg = Math.round(Phaser.Math.RadToDeg(launchHeading));
+    if (headingDeg < 0) headingDeg += 360;
+
+    return {
+      id: nextTargetId++,
+      type: 'missile',
+      x,
+      y,
+      vx: Math.cos(launchHeading) * speed,
+      vy: Math.sin(launchHeading) * speed,
+      speed: Math.round(speed),
+      headingDeg,
+      headingRad: launchHeading,
+      targetHeadingRad: launchHeading,
+      turnRate: 0,
+      isManeuveringMissile: options?.maneuvering,
+      maneuverTimer: options?.maneuvering
+        ? options.maneuverDelaySec ?? 1.2
+        : undefined,
+      hasManeuvered: options?.maneuvering ? false : undefined,
+      signal,
+      alpha: 1,
+    };
+  };
+
+  const spawnDecoyFrom = (
+    x: number,
+    y: number,
+    headingRad: number,
+    speed = 32,
+  ): GameTarget => {
+    const typeCfg = GAME_CONFIG.targetTypes.decoy;
+    const signal = Math.round(
+      Phaser.Math.FloatBetween(typeCfg.signalRange[0], typeCfg.signalRange[1]),
+    );
+    let headingDeg = Math.round(Phaser.Math.RadToDeg(headingRad));
+    if (headingDeg < 0) headingDeg += 360;
+
+    return {
+      id: nextTargetId++,
+      type: 'decoy',
+      x,
+      y,
+      vx: Math.cos(headingRad) * speed,
+      vy: Math.sin(headingRad) * speed,
+      speed: Math.round(speed),
+      headingDeg,
+      headingRad,
+      targetHeadingRad: headingRad,
+      turnRate: 0,
+      decoyPassesThroughBase: true,
+      signal,
+      alpha: 1,
+    };
+  };
+
   return {
     reset,
     update,
     spawnMissileAtAngle,
     spawnManeuveringMissileAtAngle,
+    spawnMissileFrom,
+    spawnDecoyFrom,
   };
 }
