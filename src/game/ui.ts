@@ -2556,7 +2556,7 @@ export function createHud(
       startY,
       btnW,
       btnH,
-      formatHudBtnLabel('1', 'СОЮЗНИК (ПОМЕТИТЬ)'),
+      formatHudBtnLabel('1', 'СОЮЗНИК (ОТМЕТИТЬ)'),
       GAME_CONFIG.colors.btnFriend,
       () => callbacks.onDecision('friend'),
     ),

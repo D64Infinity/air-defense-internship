@@ -15,7 +15,7 @@ declare global {
 }
 
 const COUNTER_ID = 114661726;
-const GAME_VERSION = "0.5.0";
+const GAME_VERSION = "0.6.0";
 
 export function track(
   event: string,

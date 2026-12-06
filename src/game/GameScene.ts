@@ -142,6 +142,10 @@ export class GameScene extends Phaser.Scene {
   private abilities: AbilityManager = createAbilityManager();
   private domeHitBossCurrentActivation = false;
   private isBossWaveCurrent = false;
+  private activeBossId: string | null = null;
+  private activeBossTitle: string | null = null;
+  private bossStartedAt: number | null = null;
+  private bossStartBaseHealth = GAME_CONFIG.maxBaseHealth;
   private abilityWidget!: AbilityButtonWidget;
   private abilityDraftOverlay!: AbilityDraftOverlay;
   private pendingWaveBanner: {
@@ -250,6 +254,10 @@ export class GameScene extends Phaser.Scene {
     this.reconFlightsRemaining = 0;
     this.bossManager.reset();
     this.isBossWaveCurrent = false;
+    this.activeBossId = null;
+    this.activeBossTitle = null;
+    this.bossStartedAt = null;
+    this.bossStartBaseHealth = GAME_CONFIG.maxBaseHealth;
     this.domeHitBossCurrentActivation = false;
     this.waveModifiers.reset();
     this.abilities.reset();
@@ -896,6 +904,43 @@ export class GameScene extends Phaser.Scene {
     return Math.round((performance.now() - this.sessionStartedAt) / 1000);
   }
 
+  private trackBossDefeated(byAbility: boolean): void {
+    if (!this.activeBossId) return;
+    const durationSec =
+      this.bossStartedAt !== null
+        ? Math.round((performance.now() - this.bossStartedAt) / 1000)
+        : 0;
+    const damageTaken = Math.max(0, this.bossStartBaseHealth - this.baseHealth);
+    track('boss_defeated', {
+      wave: this.wave,
+      run_number: this.runNumber,
+      boss_id: this.activeBossId,
+      boss: this.activeBossTitle ?? this.activeBossId,
+      damage_taken: damageTaken,
+      base_health_remaining: this.baseHealth,
+      duration_seconds: durationSec,
+      by_ability: byAbility,
+    });
+    this.activeBossId = null;
+    this.activeBossTitle = null;
+    this.bossStartedAt = null;
+  }
+
+  private trackSupplyPurchase(
+    item: 'missile' | 'scan',
+    success: boolean,
+    reason?: string,
+  ): void {
+    track('supply_purchased', {
+      wave: this.wave,
+      run_number: this.runNumber,
+      item,
+      success,
+      reason: reason ?? 'ok',
+      credits_left: this.armory.credits,
+    });
+  }
+
   private syncAbilityWidget(): void {
     const activeTimer = Math.max(
       this.abilities.stasisRemaining,
@@ -919,6 +964,11 @@ export class GameScene extends Phaser.Scene {
 
   private handleAbilitySelected(id: AbilityId): void {
     const picked = this.abilities.selectAbility(id);
+    track('ability_picked', {
+      wave: this.wave,
+      run_number: this.runNumber,
+      ability_id: picked.id,
+    });
     this.soundSystem.playAbilityReady();
     this.syncAbilityWidget();
     this.showFeedback(
@@ -967,6 +1017,7 @@ export class GameScene extends Phaser.Scene {
               byAbility: true,
               bonusNote: bossTitle,
             });
+            this.trackBossDefeated(true);
             this.removeTarget(target);
           } else {
             this.explosions.push(createExplosion(target.x, target.y, false));
@@ -1054,6 +1105,13 @@ export class GameScene extends Phaser.Scene {
 
     const activated = this.abilities.consumeAndTrigger();
     if (!activated) return;
+
+    track('ability_used', {
+      wave: this.wave,
+      run_number: this.runNumber,
+      ability_id: activated.id,
+      is_boss_wave: this.isBossWaveCurrent,
+    });
 
     this.soundSystem.playAbilityActivate();
 
@@ -1144,6 +1202,11 @@ export class GameScene extends Phaser.Scene {
    * Открытие окна боевого инструктажа (из главного меню или меню паузы)
    */
   private openBriefing(): void {
+    track('briefing_opened', {
+      source: this.isGameStarted ? 'pause' : 'menu',
+      wave: this.wave,
+      run_number: this.runNumber,
+    });
     this.pauseOverlay.hide();
     this.briefingOverlay.show(this.isGameStarted ? false : 'menu');
   }
@@ -1322,6 +1385,9 @@ export class GameScene extends Phaser.Scene {
       base_health_remaining: this.baseHealth,
       missed_threats_total: statsSnapshot.threatsMissed,
       friendly_fire_total: statsSnapshot.friendlyFireCount,
+      is_boss_wave: this.isBossWaveCurrent,
+      boss_id: this.isBossWaveCurrent ? (this.activeBossId ?? 'none') : 'none',
+      ability_id: this.abilities.activeAbility?.id ?? 'none',
     });
     const accuracy =
       statsSnapshot.totalDecisions > 0
@@ -1391,6 +1457,10 @@ export class GameScene extends Phaser.Scene {
     this.reconFlightsRemaining = 0;
     this.bossManager.reset();
     this.isBossWaveCurrent = false;
+    this.activeBossId = null;
+    this.activeBossTitle = null;
+    this.bossStartedAt = null;
+    this.bossStartBaseHealth = GAME_CONFIG.maxBaseHealth;
     this.domeHitBossCurrentActivation = false;
     this.waveModifiers.reset();
     this.abilities.reset();
@@ -1453,6 +1523,7 @@ export class GameScene extends Phaser.Scene {
     if (this.isGameOver || this.isPaused) return;
     const activeCost = this.armory.interceptorCost;
     const res = this.armory.buyInterceptor();
+    this.trackSupplyPurchase('missile', res.success, res.reason);
     this.showFeedback(res.message, res.color);
     if (res.success) {
       this.updateScoreBoard();
@@ -1472,6 +1543,7 @@ export class GameScene extends Phaser.Scene {
   private buyScan(): void {
     if (this.isGameOver || this.isPaused) return;
     const res = this.armory.buyScan();
+    this.trackSupplyPurchase('scan', res.success, res.reason);
     this.showFeedback(res.message, res.color);
     if (res.success) {
       this.updateScoreBoard();
@@ -1691,6 +1763,7 @@ export class GameScene extends Phaser.Scene {
         isLongRange: true,
         bonusNote: bossTitle,
       });
+      this.trackBossDefeated(false);
       this.updateScoreBoard();
       this.removeTarget(target);
       return;
@@ -2475,6 +2548,17 @@ export class GameScene extends Phaser.Scene {
         const bossTarget = this.bossManager.startWave(this.wave, this.createBossContext());
         this.targets.push(bossTarget);
         const bossStatus = this.bossManager.getHudStatus();
+        this.activeBossId = bossStatus?.id ?? 'unknown';
+        this.activeBossTitle = bossStatus?.title ?? this.bossManager.activeTitle ?? 'БОСС';
+        this.bossStartedAt = performance.now();
+        this.bossStartBaseHealth = this.baseHealth;
+        track('boss_started', {
+          wave: this.wave,
+          run_number: this.runNumber,
+          boss_id: this.activeBossId,
+          boss: this.activeBossTitle,
+          base_health: this.baseHealth,
+        });
         this.soundSystem.playSalvoAlert();
         bossBannerLines = [
           `ВОЛНА ${this.wave}: ОСОБАЯ УГРОЗА`,
