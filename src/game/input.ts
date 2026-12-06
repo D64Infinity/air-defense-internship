@@ -16,6 +16,11 @@ export interface GameInputActions {
   onTogglePause: () => void;
 
   /**
+   * Переключение звука (клавиша M)
+   */
+  onToggleSound?: () => void;
+
+  /**
    * Принятие решения по классификации цели:
    * 1 - Свой борт ('friend')
    * 2 - Угроза / Перехват ('threat')
@@ -87,7 +92,7 @@ export function setupGameInputs(
       actions.isArchiveOpen?.() ||
       actions.isAbilityDraftOpen?.() ||
       pointer.x >= 640 ||
-      (pointer.x < 150 && pointer.y < 65) ||
+      (pointer.x < 150 && pointer.y < 98) ||
       (pointer.x > 540 && pointer.y > 515)
     ) {
       return;
@@ -141,6 +146,10 @@ export function setupGameInputs(
     handleTogglePause();
   });
   bindKey('keydown-ESC', handleTogglePause);
+  bindKey('keydown-M', () => {
+    if (actions.isGameStarted?.() === false) return;
+    actions.onToggleSound?.();
+  });
 
   // Классификация целей (1, 2, 3 / NumPad 1, 2, 3) или выбор карточки абилки в драфте
   const handleNumberKey = (idx: number, choice: DecisionChoice) => {

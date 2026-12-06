@@ -29,7 +29,28 @@ export interface SoundSystem {
   playDegauss: () => void;
   stopAll: () => void;
   toggleMute: () => boolean;
+  setSuspended: (suspended: boolean) => void;
   readonly isMuted: boolean;
+}
+
+const SOUND_MUTE_STORAGE_KEY = 'radar_post_sound_muted';
+
+function loadMutedPreference(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(SOUND_MUTE_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function saveMutedPreference(muted: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SOUND_MUTE_STORAGE_KEY, muted ? '1' : '0');
+  } catch {
+    // Игнорируем ошибку в изолированных iframe / приватном режиме браузера
+  }
 }
 
 /**
@@ -37,7 +58,8 @@ export interface SoundSystem {
  */
 export function createSoundSystem(): SoundSystem {
   let ctx: AudioContext | null = null;
-  let isMuted = false;
+  let isMuted = loadMutedPreference();
+  let isSuspended = false;
   let lastPingTime = 0;
   let cachedWhiteNoiseBuffer: AudioBuffer | null = null;
   let cachedBrownNoiseBuffer: AudioBuffer | null = null;
@@ -158,7 +180,7 @@ export function createSoundSystem(): SoundSystem {
   };
 
   const getContext = (): AudioContext | null => {
-    if (typeof window === 'undefined') return null;
+    if (typeof window === 'undefined' || isSuspended) return null;
 
     if (!ctx) {
       const AudioCtx =
@@ -2229,10 +2251,23 @@ export function createSoundSystem(): SoundSystem {
 
   const toggleMute = (): boolean => {
     isMuted = !isMuted;
+    saveMutedPreference(isMuted);
     if (masterGain && ctx) {
       masterGain.gain.setValueAtTime(isMuted ? 0 : 1, ctx.currentTime);
     }
     return isMuted;
+  };
+
+  const setSuspended = (suspended: boolean): void => {
+    isSuspended = suspended;
+    if (!ctx) return;
+    if (suspended) {
+      if (ctx.state === 'running') {
+        ctx.suspend().catch(() => {});
+      }
+    } else if (ctx.state === 'suspended') {
+      ctx.resume().catch(() => {});
+    }
   };
 
   return {
@@ -2260,6 +2295,7 @@ export function createSoundSystem(): SoundSystem {
     playDegauss,
     stopAll,
     toggleMute,
+    setSuspended,
     get isMuted() {
       return isMuted;
     },

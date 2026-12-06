@@ -283,6 +283,8 @@ export class GameScene extends Phaser.Scene {
       onBuyMissile: () => this.buyInterceptor(),
       onBuyScan: () => this.buyScan(),
       onTogglePause: () => this.togglePause(),
+      onToggleSound: () => this.toggleSoundMute(),
+      isMuted: () => this.soundSystem.isMuted,
     });
     this.alerts = createAlertManager(this);
     this.abilityWidget = createAbilityButtonWidget(this, () => this.activateAbility());
@@ -293,6 +295,8 @@ export class GameScene extends Phaser.Scene {
       onResume: () => this.togglePause(),
       onOpenBriefing: () => this.openBriefing(),
       onRestart: () => this.restartGame(),
+      onToggleSound: () => this.toggleSoundMute(),
+      isMuted: () => this.soundSystem.isMuted,
     });
     this.briefingOverlay = createBriefingOverlay(this, () => this.handleBriefingClose());
     this.archiveOverlay = createArchiveOverlay(this, {
@@ -317,7 +321,7 @@ export class GameScene extends Phaser.Scene {
       },
       onOpenBriefing: () => this.openBriefing(),
       onOpenArchive: () => this.openArchive(),
-      onToggleSound: () => this.soundSystem.toggleMute(),
+      onToggleSound: () => this.toggleSoundMute(),
       isMuted: () => this.soundSystem.isMuted,
       getHighScore: () => this.highScore,
       getArchiveSummary: () => ({
@@ -386,6 +390,9 @@ export class GameScene extends Phaser.Scene {
         this.updateTargetSelectionUI();
       },
       onTogglePause: () => this.togglePause(),
+      onToggleSound: () => {
+        this.toggleSoundMute();
+      },
       onDecision: (choice) => this.resolveDecision(choice),
       onScan: () => this.startScanning(),
       onBuyMissile: () => this.buyInterceptor(),
@@ -420,6 +427,8 @@ export class GameScene extends Phaser.Scene {
       this.updateScoreBoard();
       this.drawHealthBar();
     }
+
+    this.setupBrowserLifecycleHooks();
   }
 
   update(_time: number, delta: number): void {
@@ -1183,6 +1192,78 @@ export class GameScene extends Phaser.Scene {
     if (this.isGameOver || !this.isGameStarted) return;
     this.isPaused = !this.isPaused;
     this.pauseOverlay.setVisible(this.isPaused);
+    if (!this.isPaused && (typeof document === 'undefined' || !document.hidden)) {
+      this.soundSystem.setSuspended(false);
+    }
+  }
+
+  /**
+   * Синхронное переключение звука (HUD, пауза и клавиша M)
+   */
+  private toggleSoundMute(): boolean {
+    const isMuted = this.soundSystem.toggleMute();
+    this.hud.syncSoundState(isMuted);
+    this.pauseOverlay.syncSoundState(isMuted);
+    return isMuted;
+  }
+
+  /**
+   * Подписки жизненного цикла вкладки браузера / iframe:
+   * автопауза при сворачивании/потере фокуса, остановка Web Audio в фоне и запрет ПКМ на canvas
+   */
+  private setupBrowserLifecycleHooks(): void {
+    if (typeof window === 'undefined' || typeof document === 'undefined') return;
+
+    const pauseOnBackground = () => {
+      this.soundSystem.setSuspended(true);
+      if (
+        this.isGameStarted &&
+        !this.isGameOver &&
+        !this.isPaused &&
+        !this.briefingOverlay.isVisible() &&
+        !this.abilityDraftOverlay.isVisible
+      ) {
+        this.togglePause();
+      }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) {
+        pauseOnBackground();
+      } else {
+        this.soundSystem.setSuspended(false);
+      }
+    };
+
+    const onWindowBlur = () => {
+      pauseOnBackground();
+    };
+
+    const onWindowFocus = () => {
+      if (!document.hidden) {
+        this.soundSystem.setSuspended(false);
+      }
+    };
+
+    const canvas = this.game?.canvas;
+    const onContextMenu = (e: MouseEvent) => {
+      e.preventDefault();
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('focus', onWindowFocus);
+    canvas?.addEventListener('contextmenu', onContextMenu);
+
+    const cleanup = () => {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('focus', onWindowFocus);
+      canvas?.removeEventListener('contextmenu', onContextMenu);
+    };
+
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, cleanup);
+    this.events.once(Phaser.Scenes.Events.DESTROY, cleanup);
   }
 
   /**

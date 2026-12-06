@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import type { GameTarget } from '../../gameConfig';
 import { createCarrierBoss } from './carrierBoss';
+import { createHypersonicBoss } from './hypersonicBoss';
 import {
   BOSS_CONFIG,
   type BossHitResult,
@@ -11,6 +12,7 @@ import {
 
 export * from './types';
 export * from './carrierBoss';
+export * from './hypersonicBoss';
 
 /**
  * Проверяет, является ли номер волны гарантированной босс-волной (4, 8, 12...)
@@ -48,9 +50,12 @@ export function createBossWaveManager(): BossWaveManager {
   let activeModule: BossUnitModule | null = null;
   let activeTarget: GameTarget | null = null;
 
-  const pickBossForWave = (_wave: number): BossUnitModule => {
-    // Этап 1: Босс «Буревестник»; в Этапе 2 сюда подключатся 8-я и 12-я волны
-    return createCarrierBoss();
+  const pickBossForWave = (wave: number): BossUnitModule => {
+    const bossIndex = Math.max(
+      0,
+      Math.floor((wave - BOSS_CONFIG.firstWave) / BOSS_CONFIG.intervalWaves),
+    );
+    return bossIndex % 2 === 1 ? createHypersonicBoss() : createCarrierBoss();
   };
 
   const reset = (): void => {

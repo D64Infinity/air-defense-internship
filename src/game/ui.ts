@@ -41,6 +41,7 @@ export interface PauseOverlay {
   show: () => void;
   hide: () => void;
   setVisible: (visible: boolean) => void;
+  syncSoundState: (isMuted: boolean) => void;
 }
 
 /**
@@ -369,6 +370,8 @@ export interface PauseOverlayCallbacks {
   onResume: () => void;
   onOpenBriefing?: () => void;
   onRestart?: () => void;
+  onToggleSound?: () => boolean;
+  isMuted?: () => boolean;
 }
 
 /**
@@ -402,7 +405,7 @@ export function createPauseOverlay(
     width / 2,
     height / 2,
     400,
-    270,
+    316,
     GAME_CONFIG.colors.modal.bgTerminal,
     0.96,
   );
@@ -416,7 +419,7 @@ export function createPauseOverlay(
 
   const title = scene.add.text(
     width / 2,
-    height / 2 - 84,
+    height / 2 - 108,
     '// ТАКТИЧЕСКАЯ ПАУЗА //',
     {
       ...pauseTextStyle,
@@ -429,7 +432,7 @@ export function createPauseOverlay(
 
   const titleDivider = scene.add.rectangle(
     width / 2,
-    height / 2 - 56,
+    height / 2 - 80,
     320,
     1,
     GAME_CONFIG.colors.modal.borderInfo,
@@ -439,7 +442,7 @@ export function createPauseOverlay(
   // 1. Кнопка продолжения
   const resumeBtn = scene.add.rectangle(
     width / 2,
-    height / 2 - 18,
+    height / 2 - 42,
     260,
     36,
     GAME_CONFIG.colors.modal.btnResumeBg,
@@ -450,7 +453,7 @@ export function createPauseOverlay(
 
   const resumeText = scene.add.text(
     width / 2,
-    height / 2 - 18,
+    height / 2 - 42,
     GAME_CONFIG.isMobile ? 'ПРОДОЛЖИТЬ' : 'ПРОДОЛЖИТЬ (P)',
     {
       ...pauseTextStyle,
@@ -465,10 +468,63 @@ export function createPauseOverlay(
   resumeBtn.on('pointerout', () => resumeBtn.setFillStyle(GAME_CONFIG.colors.modal.btnResumeBg, 0.9));
   resumeBtn.on('pointerdown', () => cbs.onResume());
 
-  // 2. Кнопка инструктажа
+  // 2. Кнопка звука
+  let currentMuted = cbs.isMuted?.() ?? false;
+  const soundBtn = scene.add.rectangle(
+    width / 2,
+    height / 2 + 4,
+    260,
+    36,
+    0x071b0f,
+    0.92,
+  );
+  soundBtn.setStrokeStyle(1.5, 0x22c55e, 0.9);
+  soundBtn.setInteractive({ useHandCursor: true });
+
+  const soundText = scene.add.text(
+    width / 2,
+    height / 2 + 4,
+    '',
+    {
+      ...pauseTextStyle,
+      fontSize: '13px',
+      color: '#4ade80',
+      fontStyle: 'bold',
+    },
+  );
+  soundText.setOrigin(0.5);
+
+  const syncSoundState = (isMuted: boolean) => {
+    currentMuted = isMuted;
+    const suffix = GAME_CONFIG.isMobile ? '' : ' (M)';
+    if (isMuted) {
+      soundBtn.setFillStyle(0x27130c, 0.92);
+      soundBtn.setStrokeStyle(1.5, 0xf59e0b, 0.9);
+      soundText.setText(`ЗВУК: ВЫКЛ${suffix}`);
+      soundText.setColor('#fbbf24');
+    } else {
+      soundBtn.setFillStyle(0x071b0f, 0.92);
+      soundBtn.setStrokeStyle(1.5, 0x22c55e, 0.9);
+      soundText.setText(`ЗВУК: ВКЛ${suffix}`);
+      soundText.setColor('#4ade80');
+    }
+  };
+  syncSoundState(currentMuted);
+
+  soundBtn.on('pointerover', () => {
+    soundBtn.setFillStyle(currentMuted ? 0x92400e : 0x15803d, 1);
+    soundText.setColor('#ffffff');
+  });
+  soundBtn.on('pointerout', () => syncSoundState(currentMuted));
+  soundBtn.on('pointerdown', () => {
+    if (!cbs.onToggleSound) return;
+    syncSoundState(cbs.onToggleSound());
+  });
+
+  // 3. Кнопка инструктажа
   const briefingBtn = scene.add.rectangle(
     width / 2,
-    height / 2 + 28,
+    height / 2 + 50,
     260,
     36,
     GAME_CONFIG.colors.modal.btnBriefingBg,
@@ -479,7 +535,7 @@ export function createPauseOverlay(
 
   const briefingText = scene.add.text(
     width / 2,
-    height / 2 + 28,
+    height / 2 + 50,
     'ИНСТРУКТАЖ / СПРАВКА',
     {
       ...pauseTextStyle,
@@ -494,10 +550,10 @@ export function createPauseOverlay(
   briefingBtn.on('pointerout', () => briefingBtn.setFillStyle(GAME_CONFIG.colors.modal.btnBriefingBg, 0.9));
   briefingBtn.on('pointerdown', () => cbs.onOpenBriefing?.());
 
-  // 3. Кнопка перезапуска игры
+  // 4. Кнопка перезапуска игры
   const restartBtn = scene.add.rectangle(
     width / 2,
-    height / 2 + 74,
+    height / 2 + 96,
     260,
     36,
     GAME_CONFIG.colors.modal.btnDangerBg,
@@ -508,7 +564,7 @@ export function createPauseOverlay(
 
   const restartText = scene.add.text(
     width / 2,
-    height / 2 + 74,
+    height / 2 + 96,
     GAME_CONFIG.isMobile ? 'НАЧАТЬ ЗАНОВО' : 'НАЧАТЬ ЗАНОВО (R)',
     {
       ...pauseTextStyle,
@@ -530,6 +586,8 @@ export function createPauseOverlay(
     titleDivider,
     resumeBtn,
     resumeText,
+    soundBtn,
+    soundText,
     briefingBtn,
     briefingText,
     restartBtn,
@@ -541,6 +599,7 @@ export function createPauseOverlay(
     show: () => container.setVisible(true),
     hide: () => container.setVisible(false),
     setVisible: (visible) => container.setVisible(visible),
+    syncSoundState,
   };
 }
 
@@ -1169,6 +1228,8 @@ export interface HudCallbacks {
   onBuyMissile: () => void;
   onBuyScan: () => void;
   onTogglePause?: () => void;
+  onToggleSound?: () => boolean;
+  isMuted?: () => boolean;
 }
 
 export interface ScoreBoardData {
@@ -1240,6 +1301,7 @@ export interface HudManager {
   updateNotification: (dt: number) => void;
   setVisible: (visible: boolean) => void;
   slideIn: (duration?: number) => void;
+  syncSoundState: (isMuted: boolean) => void;
 }
 
 /**
@@ -1912,6 +1974,63 @@ export function createHud(
 
     menuBtnRef = menuBtn;
     menuTextRef = menuText;
+  }
+
+  let soundBtnRef: Phaser.GameObjects.Rectangle | null = null;
+  let soundTextRef: Phaser.GameObjects.Text | null = null;
+  let currentHudMuted = callbacks.isMuted?.() ?? false;
+
+  const syncSoundState = (isMuted: boolean) => {
+    currentHudMuted = isMuted;
+    if (!soundBtnRef || !soundTextRef) return;
+    const suffix = GAME_CONFIG.isMobile ? '' : ' (M)';
+    if (isMuted) {
+      soundBtnRef.setFillStyle(0x27130c, 0.92);
+      soundBtnRef.setStrokeStyle(1.5, 0xf59e0b, 0.85);
+      soundTextRef.setText(`ЗВУК: ВЫКЛ${suffix}`);
+      soundTextRef.setColor('#fbbf24');
+    } else {
+      soundBtnRef.setFillStyle(0x071b0f, 0.92);
+      soundBtnRef.setStrokeStyle(1.5, 0x22c55e, 0.85);
+      soundTextRef.setText(`ЗВУК: ВКЛ${suffix}`);
+      soundTextRef.setColor('#4ade80');
+    }
+  };
+
+  if (callbacks.onToggleSound) {
+    const sBtnX = 82;
+    const sBtnY = 74;
+    const sBtnW = 116;
+    const sBtnH = 26;
+
+    const soundBtn = scene.add.rectangle(sBtnX, sBtnY, sBtnW, sBtnH, 0x071b0f, 0.92);
+    soundBtn.setDepth(20);
+    soundBtn.setInteractive({ useHandCursor: true });
+
+    const soundText = scene.add.text(sBtnX, sBtnY, '', {
+      fontFamily: '"Cascadia Mono", Consolas, monospace',
+      fontSize: '11px',
+      color: '#4ade80',
+      fontStyle: 'bold',
+      padding: { left: 2, right: 2, top: 1, bottom: 1 },
+      resolution: GAME_CONFIG.textResolution,
+    });
+    soundText.setOrigin(0.5);
+    soundText.setDepth(21);
+
+    soundBtnRef = soundBtn;
+    soundTextRef = soundText;
+    syncSoundState(currentHudMuted);
+
+    soundBtn.on('pointerover', () => {
+      soundBtn.setFillStyle(currentHudMuted ? 0x92400e : 0x15803d, 0.95);
+      soundText.setColor('#ffffff');
+    });
+    soundBtn.on('pointerout', () => syncSoundState(currentHudMuted));
+    soundBtn.on('pointerdown', () => {
+      const muted = callbacks.onToggleSound?.();
+      if (typeof muted === 'boolean') syncSoundState(muted);
+    });
   }
 
   // 3. Текстовые элементы консоли
@@ -2795,6 +2914,9 @@ export function createHud(
   if (menuBtnRef && menuTextRef) {
     menuBtnContainer.add([menuBtnRef, menuTextRef]);
   }
+  if (soundBtnRef && soundTextRef) {
+    menuBtnContainer.add([soundBtnRef, soundTextRef]);
+  }
 
   // 5. Отрисовка полосы здоровья
   const drawHealthBar = (baseHealth: number) => {
@@ -3041,10 +3163,16 @@ export function createHud(
     let typeColor = '#94a3b8';
 
     if (t.isBoss) {
-      typeStr = t.bossVulnerable
-        ? 'СТАТУС:     [ ОКНО УЯЗВИМОСТИ! ]'
-        : 'СТАТУС:     [ ЗАЩИТА ЛТЦ / РЭБ ]';
-      typeColor = t.bossVulnerable ? '#4ade80' : '#f59e0b';
+      if (t.bossVulnerable) {
+        typeStr = 'СТАТУС:     [ ОКНО УЯЗВИМОСТИ! ]';
+        typeColor = '#4ade80';
+      } else {
+        typeStr =
+          t.bossId === 'boss_hypersonic'
+            ? 'СТАТУС:     [ СКОРОСТНОЙ МАНЁВР ]'
+            : 'СТАТУС:     [ ЗАЩИТА ЛТЦ / РЭБ ]';
+        typeColor = '#f59e0b';
+      }
     } else if (t.isScanned) {
       const cfg = GAME_CONFIG.targetTypes[t.type];
       const catTag =
@@ -3476,6 +3604,7 @@ export function createHud(
     updateNotification,
     setVisible,
     slideIn,
+    syncSoundState,
   };
 }
 
