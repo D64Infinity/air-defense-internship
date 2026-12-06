@@ -15,7 +15,6 @@ export const SCORING_CONFIG = {
 
   // Бонус за дальность перехвата
   distanceBonusMax: 0.5, // максимальная надбавка (+50% на границе зоны)
-  longRangeThreshold: 0.7, // порог радара (>=70% радиуса) для статуса «ДАЛЬНИЙ РУБЕЖ»
 };
 
 /**
@@ -36,14 +35,11 @@ export function calculateThreatScore(
   streak: number,
   distToBase: number,
   radarRadius: number,
-): { points: number; isLongRange: boolean } {
+): number {
   const multiplier = calculateStreakMultiplier(streak);
   const distRatio = Math.min(1.0, distToBase / radarRadius);
   const distFactor = 1 + distRatio * SCORING_CONFIG.distanceBonusMax;
-  const points = Math.round(SCORING_CONFIG.scorePerCorrect * multiplier * distFactor);
-  const isLongRange = distToBase >= radarRadius * SCORING_CONFIG.longRangeThreshold;
-
-  return { points, isLongRange };
+  return Math.round(SCORING_CONFIG.scorePerCorrect * multiplier * distFactor);
 }
 
 /**
@@ -61,7 +57,7 @@ export interface ScoreTracker {
   readonly score: number;
   readonly streak: number;
   readonly bestStreak: number;
-  addThreatScore: (distToBase: number, radarRadius: number) => { points: number; isLongRange: boolean };
+  addThreatScore: (distToBase: number, radarRadius: number) => number;
   addFriendlyScore: () => number;
   addDecoySuccess: () => void;
   addDirectScore: (amount: number) => void;
@@ -94,11 +90,11 @@ export function createScoreTracker(): ScoreTracker {
       return bestStreak;
     },
     addThreatScore: (distToBase: number, radarRadius: number) => {
-      const result = calculateThreatScore(streak, distToBase, radarRadius);
-      score += result.points;
+      const points = calculateThreatScore(streak, distToBase, radarRadius);
+      score += points;
       streak++;
       updateBest();
-      return result;
+      return points;
     },
     addFriendlyScore: () => {
       const points = calculateFriendlyScore(streak);

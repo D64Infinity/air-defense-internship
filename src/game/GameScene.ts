@@ -1584,7 +1584,6 @@ export class GameScene extends Phaser.Scene {
           unitType: 'supersonic_recon',
           points: scanScoreReward,
           credits: gainedCredits,
-          isLongRange: false,
           bonusNote: 'ТЕЛЕМЕТРИЯ',
         });
         this.removeTarget(res.target);
@@ -1740,7 +1739,7 @@ export class GameScene extends Phaser.Scene {
       this.ambientBg.triggerExplosionFlash('boss');
       this.soundSystem.playExplosion('boss', pan);
 
-      const { points } = this.scoring.addThreatScore(
+      const points = this.scoring.addThreatScore(
         getDistToBase(target.x, target.y),
         GAME_CONFIG.radarRadius,
       );
@@ -1760,7 +1759,6 @@ export class GameScene extends Phaser.Scene {
         unitType: 'boss',
         points: totalScore,
         credits: totalCredits,
-        isLongRange: true,
         bonusNote: bossTitle,
       });
       this.trackBossDefeated(false);
@@ -1777,42 +1775,39 @@ export class GameScene extends Phaser.Scene {
 
     if (target.type === 'missile' || target.type === 'bomber') {
       const distToBase = getDistToBase(target.x, target.y);
-      const { points, isLongRange } = this.scoring.addThreatScore(
+      const points = this.scoring.addThreatScore(
         distToBase,
         GAME_CONFIG.radarRadius,
       );
-      const rangeTag = isLongRange ? ' [ДАЛЬНИЙ РУБЕЖ]' : '';
 
       if (target.type === 'missile') {
         this.stats.recordMissileIntercept();
         const cr = this.grantWaveAdjustedCredits(GAME_CONFIG.creditsPerMissile);
         this.showFeedback(
-          `[ВЕРНО!] КРЫЛАТАЯ РАКЕТА СБИТА (+${points}, +${cr} CR)${rangeTag}`,
+          `[ВЕРНО!] КРЫЛАТАЯ РАКЕТА СБИТА (+${points}, +${cr} CR)`,
           GAME_CONFIG.colors.text.success,
         );
         this.alerts.showInterceptAlert({
           unitType: 'missile',
           points,
           credits: cr,
-          isLongRange,
         });
       } else {
         this.stats.recordBomberIntercept();
         const cr = this.grantWaveAdjustedCredits(GAME_CONFIG.creditsPerBomber);
         this.showFeedback(
-          `[ВЕРНО!] БОМБАРДИРОВЩИК УНИЧТОЖЕН (+${points}, +${cr} CR)${rangeTag}`,
+          `[ВЕРНО!] БОМБАРДИРОВЩИК УНИЧТОЖЕН (+${points}, +${cr} CR)`,
           GAME_CONFIG.colors.text.success,
         );
         this.alerts.showInterceptAlert({
           unitType: 'bomber',
           points,
           credits: cr,
-          isLongRange,
         });
       }
     } else if (target.type === 'jammer') {
       const distToBase = getDistToBase(target.x, target.y);
-      const { points, isLongRange } = this.scoring.addThreatScore(
+      const points = this.scoring.addThreatScore(
         distToBase,
         GAME_CONFIG.radarRadius,
       );
@@ -1828,12 +1823,11 @@ export class GameScene extends Phaser.Scene {
         unitType: 'jammer',
         points: bonusScore,
         credits: creditsReward,
-        isLongRange,
       });
       this.jammerAircraft.onTargetDestroyed(target.id);
     } else if (target.type === 'terrain_hugger') {
       const distToBase = getDistToBase(target.x, target.y);
-      const { points, isLongRange } = this.scoring.addThreatScore(
+      const points = this.scoring.addThreatScore(
         distToBase,
         GAME_CONFIG.radarRadius,
       );
@@ -1849,7 +1843,6 @@ export class GameScene extends Phaser.Scene {
         unitType: 'terrain_hugger',
         points: bonusScore,
         credits: creditsReward,
-        isLongRange,
       });
       this.terrainHugger.onTargetDestroyed(target.id);
     } else if (target.type === 'supersonic_recon') {
@@ -1868,7 +1861,6 @@ export class GameScene extends Phaser.Scene {
         unitType: 'supersonic_recon',
         points: scoreReward,
         credits: totalCredits,
-        isLongRange: false,
         bonusNote: bonusLabel,
       });
       this.supersonicRecon.onTargetRemoved(target.id);

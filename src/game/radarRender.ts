@@ -127,6 +127,67 @@ interface PhosphorEcho {
   age: number;
 }
 
+/**
+ * Описание редкого дальнего отблеска ПВО за радиогоризонтом («зарницы» на кромке ЭЛТ)
+ */
+interface HorizonFlash {
+  angle: number;
+  span: number;
+  age: number;
+  maxLife: number;
+  maxAlpha: number;
+  hasEcho: boolean;
+}
+
+const HORIZON_FLASH_CONFIG = {
+  minIntervalSec: 4.5, // минимальная пауза между зарницами (сек)
+  maxIntervalSec: 10.5, // максимальная пауза между зарницами (сек)
+  lifeMinSec: 0.34, // минимальная длительность отблеска (сек)
+  lifeMaxSec: 0.50, // максимальная длительность отблеска (сек)
+  arcSpanMinRad: 0.16, // минимальный угловой размах зарева (рад)
+  arcSpanMaxRad: 0.30, // максимальный угловой размах зарева (рад)
+  maxActive: 2, // максимум одновременных зарниц на кромке
+  doublePulseChance: 0.32, // шанс короткого второго отсвета (залп за горизонтом)
+  maxAlpha: 0.24, // мягкая пиковая яркость люминофора, не спорящая с целями
+  edgeInsetPx: 2.5, // отступ внутрь от внешней кромки кольца радара
+} as const;
+
+/**
+ * Описание транзитного клина истребителей на краю сектора (неинтерактивный фон мира)
+ */
+interface AmbientSquadronFlight {
+  startX: number;
+  startY: number;
+  ux: number;
+  uy: number;
+  px: number;
+  py: number;
+  speed: number;
+  distanceTraveled: number;
+  maxTravelDist: number;
+  elapsed: number;
+  offsets: ReadonlyArray<{ back: number; side: number; alphaScale: number; radius: number }>;
+}
+
+const AMBIENT_SQUADRON_CONFIG = {
+  firstDelayMinSec: 12, // первый пролёт на 1–2 волне
+  firstDelayMaxSec: 20,
+  minIntervalSec: 22, // интервал между пролётами (~1–2 волны)
+  maxIntervalSec: 38,
+  minRadiusRatio: 0.56, // хорда по периферии сектора (вдали от базы)
+  maxRadiusRatio: 0.78,
+  speedMin: 48,
+  speedMax: 66,
+  stepBackPx: 10.5,
+  stepSidePx: 9.0,
+  trailLenPx: 14,
+  edgeFadeMarginPx: 18,
+  leaderRadius: 1.65,
+  wingmanRadius: 1.45,
+  maxAlpha: 0.28, // в тоне полупрозрачных эхо-точек радара
+  fiveShipChance: 0.45,
+} as const;
+
 export const RADAR_VISUAL_CONFIG = {
   diagonalAlpha: 0.08,
   diagonalDashLen: 5,
@@ -213,6 +274,70 @@ export function createRadarRender(
   let beamGlitchTimer = 0;
   let beamStallTimer = 0;
   const crtSpecks: CrtNoiseSpeck[] = [];
+  const horizonFlashes: HorizonFlash[] = [];
+  let nextHorizonFlashTimer = Phaser.Math.FloatBetween(
+    HORIZON_FLASH_CONFIG.minIntervalSec * 0.6,
+    HORIZON_FLASH_CONFIG.maxIntervalSec,
+  );
+  let activeSquadron: AmbientSquadronFlight | null = null;
+  let nextSquadronTimer = Phaser.Math.FloatBetween(
+    AMBIENT_SQUADRON_CONFIG.firstDelayMinSec,
+    AMBIENT_SQUADRON_CONFIG.firstDelayMaxSec,
+  );
+
+  const spawnAmbientSquadron = (): AmbientSquadronFlight => {
+    const { radarX, radarY, radarRadius } = GAME_CONFIG;
+    const cfg = AMBIENT_SQUADRON_CONFIG;
+    const tangentAngle = Math.random() * twoPi;
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    const closestDist =
+      radarRadius * Phaser.Math.FloatBetween(cfg.minRadiusRatio, cfg.maxRadiusRatio);
+    const halfChord = Math.sqrt(
+      Math.max(0, radarRadius * radarRadius - closestDist * closestDist),
+    );
+    const heading = tangentAngle + dir * (Math.PI * 0.5);
+    const ux = Math.cos(heading);
+    const uy = Math.sin(heading);
+    const px = -uy;
+    const py = ux;
+
+    const midX = radarX + Math.cos(tangentAngle) * closestDist;
+    const midY = radarY + Math.sin(tangentAngle) * closestDist;
+    const entryPad = 24;
+    const exitPad = 48;
+
+    const count = Math.random() < cfg.fiveShipChance ? 5 : 3;
+    const offsets: Array<{
+      back: number;
+      side: number;
+      alphaScale: number;
+      radius: number;
+    }> = [{ back: 0, side: 0, alphaScale: 1, radius: cfg.leaderRadius }];
+    for (let i = 1; i < count; i++) {
+      const rank = Math.ceil(i / 2);
+      const sign = i % 2 === 1 ? -1 : 1;
+      offsets.push({
+        back: rank * cfg.stepBackPx,
+        side: sign * rank * cfg.stepSidePx,
+        alphaScale: rank === 1 ? 0.88 : 0.76,
+        radius: cfg.wingmanRadius,
+      });
+    }
+
+    return {
+      startX: midX - ux * (halfChord + entryPad),
+      startY: midY - uy * (halfChord + entryPad),
+      ux,
+      uy,
+      px,
+      py,
+      speed: Phaser.Math.FloatBetween(cfg.speedMin, cfg.speedMax),
+      distanceTraveled: 0,
+      maxTravelDist: halfChord * 2 + entryPad + exitPad,
+      elapsed: 0,
+      offsets,
+    };
+  };
   let targetEchoes = new WeakMap<GameTarget, PhosphorEcho[]>();
   let frozenBlipPositions = new WeakMap<GameTarget, { x: number; y: number }>();
   const twoPi = Math.PI * 2;
@@ -427,6 +552,57 @@ export function createRadarRender(
         crtSpecks.push({ x, y, age: 0, maxLife, size, maxAlpha });
       }
     }
+
+    // Обновление и редкое появление «зарниц» за радиогоризонтом на кромке ЭЛТ
+    for (let i = horizonFlashes.length - 1; i >= 0; i--) {
+      const f = horizonFlashes[i];
+      f.age += dt;
+      if (f.age >= f.maxLife) {
+        horizonFlashes.splice(i, 1);
+      }
+    }
+
+    nextHorizonFlashTimer -= dt;
+    if (nextHorizonFlashTimer <= 0) {
+      nextHorizonFlashTimer = Phaser.Math.FloatBetween(
+        HORIZON_FLASH_CONFIG.minIntervalSec,
+        HORIZON_FLASH_CONFIG.maxIntervalSec,
+      );
+      if (horizonFlashes.length < HORIZON_FLASH_CONFIG.maxActive) {
+        horizonFlashes.push({
+          angle: Math.random() * twoPi,
+          span: Phaser.Math.FloatBetween(
+            HORIZON_FLASH_CONFIG.arcSpanMinRad,
+            HORIZON_FLASH_CONFIG.arcSpanMaxRad,
+          ),
+          age: 0,
+          maxLife: Phaser.Math.FloatBetween(
+            HORIZON_FLASH_CONFIG.lifeMinSec,
+            HORIZON_FLASH_CONFIG.lifeMaxSec,
+          ),
+          maxAlpha: HORIZON_FLASH_CONFIG.maxAlpha * Phaser.Math.FloatBetween(0.72, 1.0),
+          hasEcho: Math.random() < HORIZON_FLASH_CONFIG.doublePulseChance,
+        });
+      }
+    }
+
+    // Обновление транзитного фонового клина истребителей на эшелоне
+    if (activeSquadron) {
+      activeSquadron.elapsed += dt;
+      activeSquadron.distanceTraveled += activeSquadron.speed * dt;
+      if (activeSquadron.distanceTraveled >= activeSquadron.maxTravelDist) {
+        activeSquadron = null;
+      }
+    } else {
+      nextSquadronTimer -= dt;
+      if (nextSquadronTimer <= 0) {
+        activeSquadron = spawnAmbientSquadron();
+        nextSquadronTimer = Phaser.Math.FloatBetween(
+          AMBIENT_SQUADRON_CONFIG.minIntervalSec,
+          AMBIENT_SQUADRON_CONFIG.maxIntervalSec,
+        );
+      }
+    }
   };
 
   /**
@@ -469,6 +645,16 @@ export function createRadarRender(
     beamGlitchTimer = 0;
     beamStallTimer = 0;
     crtSpecks.length = 0;
+    horizonFlashes.length = 0;
+    nextHorizonFlashTimer = Phaser.Math.FloatBetween(
+      HORIZON_FLASH_CONFIG.minIntervalSec * 0.6,
+      HORIZON_FLASH_CONFIG.maxIntervalSec,
+    );
+    activeSquadron = null;
+    nextSquadronTimer = Phaser.Math.FloatBetween(
+      AMBIENT_SQUADRON_CONFIG.firstDelayMinSec,
+      AMBIENT_SQUADRON_CONFIG.firstDelayMaxSec,
+    );
     targetEchoes = new WeakMap<GameTarget, PhosphorEcho[]>();
     frozenBlipPositions = new WeakMap<GameTarget, { x: number; y: number }>();
     arcDisplayState.alpha = 0;
@@ -807,6 +993,95 @@ export function createRadarRender(
           speck.size,
           speck.size,
         );
+      }
+    }
+
+    // 2.15. Дальние «зарницы» ПВО за радиогоризонтом на внешней кромке кольца
+    for (const flash of horizonFlashes) {
+      const p = flash.age / flash.maxLife;
+      const baseEnvelope =
+        p < 0.16 ? p / 0.16 : Math.pow(Math.max(0, 1 - (p - 0.16) / 0.84), 1.85);
+      const echoEnvelope =
+        flash.hasEcho && p > 0.45 && p < 0.88
+          ? 0.55 * Math.sin(((p - 0.45) / 0.43) * Math.PI)
+          : 0;
+      const intensity = Math.min(1, baseEnvelope + echoEnvelope);
+      const alpha = flash.maxAlpha * intensity;
+      if (alpha <= 0.01) continue;
+
+      const rEdge = radarRadius - HORIZON_FLASH_CONFIG.edgeInsetPx;
+      const halfSpan = flash.span * 0.5;
+      const startA = flash.angle - halfSpan;
+      const endA = flash.angle + halfSpan;
+
+      // Широкий мягкий ореол у кромки
+      dynamicGraphics.lineStyle(10, colors.trail, alpha * 0.35);
+      dynamicGraphics.beginPath();
+      dynamicGraphics.arc(radarX, radarY, rEdge - 3, startA, endA, false);
+      dynamicGraphics.strokePath();
+
+      // Основная вспышка люминофора вдоль кромки
+      dynamicGraphics.lineStyle(4, colors.beam, alpha * 0.75);
+      dynamicGraphics.beginPath();
+      dynamicGraphics.arc(radarX, radarY, rEdge - 1, startA + halfSpan * 0.15, endA - halfSpan * 0.15, false);
+      dynamicGraphics.strokePath();
+
+      // Яркая узкая нить и эпицентр на самом краю горизонта
+      dynamicGraphics.lineStyle(1.6, 0xd4ffea, alpha);
+      dynamicGraphics.beginPath();
+      dynamicGraphics.arc(radarX, radarY, rEdge, startA + halfSpan * 0.35, endA - halfSpan * 0.35, false);
+      dynamicGraphics.strokePath();
+
+      const fx = radarX + Math.cos(flash.angle) * rEdge;
+      const fy = radarY + Math.sin(flash.angle) * rEdge;
+      dynamicGraphics.fillStyle(0xd4ffea, alpha * 0.85);
+      dynamicGraphics.fillCircle(fx, fy, 2.2 + intensity * 1.4);
+    }
+
+    // 2.16. Транзитный фоновый клин истребителей (как тусклые полупрозрачные точки ЭЛТ)
+    if (activeSquadron) {
+      const sq = activeSquadron;
+      const leaderX = sq.startX + sq.ux * sq.distanceTraveled;
+      const leaderY = sq.startY + sq.uy * sq.distanceTraveled;
+      const innerClipR = radarRadius - 3;
+
+      for (let i = 0; i < sq.offsets.length; i++) {
+        const off = sq.offsets[i];
+        const sway = Math.sin(sq.elapsed * 2.1 + i * 1.4) * 0.6;
+        const mx = leaderX - sq.ux * off.back + sq.px * (off.side + sway);
+        const my = leaderY - sq.uy * off.back + sq.py * (off.side + sway);
+        const distFromCenter = Math.hypot(mx - radarX, my - radarY);
+        if (distFromCenter >= innerClipR) continue;
+
+        const edgeFade = Math.min(
+          1,
+          (innerClipR - distFromCenter) / AMBIENT_SQUADRON_CONFIG.edgeFadeMarginPx,
+        );
+        const sectorAtten = isPointInBlindSector(data.waveModifier, mx, my) ? 0.35 : 1;
+        const horizonAtten = isOutsideLowHorizon(data.waveModifier, mx, my) ? 0.25 : 1;
+        const alpha =
+          AMBIENT_SQUADRON_CONFIG.maxAlpha *
+          off.alphaScale *
+          edgeFade *
+          sectorAtten *
+          horizonAtten;
+        if (alpha <= 0.02) continue;
+
+        const tailX = mx - sq.ux * AMBIENT_SQUADRON_CONFIG.trailLenPx;
+        const tailY = my - sq.uy * AMBIENT_SQUADRON_CONFIG.trailLenPx;
+        if (Math.hypot(tailX - radarX, tailY - radarY) < innerClipR) {
+          dynamicGraphics.lineStyle(1, colors.trail, alpha * 0.45);
+          dynamicGraphics.beginPath();
+          dynamicGraphics.moveTo(mx, my);
+          dynamicGraphics.lineTo(tailX, tailY);
+          dynamicGraphics.strokePath();
+        }
+
+        dynamicGraphics.fillStyle(colors.blipHalo, alpha * 0.34);
+        dynamicGraphics.fillCircle(mx, my, off.radius * 2.2);
+
+        dynamicGraphics.fillStyle(colors.blipCore, alpha);
+        dynamicGraphics.fillCircle(mx, my, off.radius);
       }
     }
 

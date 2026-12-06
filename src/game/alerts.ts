@@ -8,7 +8,6 @@ export interface InterceptAlertData {
   unitType: TargetType;
   points: number;
   credits: number;
-  isLongRange?: boolean;
   streakReset?: boolean;
   ammoLeft?: number;
   bonusNote?: string;
@@ -177,8 +176,7 @@ export function createAlertManager(scene: Phaser.Scene): AlertManager {
       pipColor = alerts.pipGold;
     } else if (data.unitType === 'bomber') {
       title = '[ ПЕРЕХВАТ ] ТЯЖЁЛЫЙ БОМБАРДИРОВЩИК';
-      const rangeTag = data.isLongRange ? ' | ДАЛЬНИЙ РУБЕЖ' : '';
-      outcome = `+${data.points} ОЧК  |  +${data.credits} CR${rangeTag}`;
+      outcome = `+${data.points} ОЧК  |  +${data.credits} CR`;
       titleColor = text.success;
       outcomeColor = text.friendlyBonus;
       bgColor = alerts.bgSuccess;
@@ -186,8 +184,7 @@ export function createAlertManager(scene: Phaser.Scene): AlertManager {
       pipColor = alerts.pipSuccess;
     } else if (data.unitType === 'missile') {
       title = '[ ПЕРЕХВАТ ] КРЫЛАТАЯ РАКЕТА';
-      const rangeTag = data.isLongRange ? ' | ДАЛЬНИЙ РУБЕЖ' : '';
-      outcome = `+${data.points} ОЧК  |  +${data.credits} CR${rangeTag}`;
+      outcome = `+${data.points} ОЧК  |  +${data.credits} CR`;
       titleColor = text.info;
       outcomeColor = text.cyanLight;
       bgColor = alerts.bgInfo;
@@ -195,8 +192,7 @@ export function createAlertManager(scene: Phaser.Scene): AlertManager {
       pipColor = alerts.pipInfo;
     } else if (data.unitType === 'jammer') {
       title = '[ ПЕРЕХВАТ ] САМОЛЁТ РЭБ «СТРОБ»';
-      const rangeTag = data.isLongRange ? ' | ДАЛЬНИЙ РУБЕЖ' : '';
-      outcome = `+${data.points} ОЧК | +${data.credits} CR | ЭФИР ЧИСТ${rangeTag}`;
+      outcome = `+${data.points} ОЧК | +${data.credits} CR | ЭФИР ЧИСТ`;
       titleColor = text.gold;
       outcomeColor = text.friendlyBonus;
       bgColor = alerts.bgInfo;
@@ -204,8 +200,7 @@ export function createAlertManager(scene: Phaser.Scene): AlertManager {
       pipColor = 0xf59e0b;
     } else if (data.unitType === 'terrain_hugger') {
       title = '[ ПЕРЕХВАТ ] ШТУРМОВИК ПМВ «СТРИЖ»';
-      const rangeTag = data.isLongRange ? ' | ДАЛЬНИЙ РУБЕЖ' : '';
-      outcome = `+${data.points} ОЧК | +${data.credits} CR${rangeTag}`;
+      outcome = `+${data.points} ОЧК | +${data.credits} CR`;
       titleColor = text.success;
       outcomeColor = text.friendlyBonus;
       bgColor = alerts.bgSuccess;
