@@ -1277,6 +1277,11 @@ export class GameScene extends Phaser.Scene {
   private setupBrowserLifecycleHooks(): void {
     if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
+    const rotateOverlay = document.getElementById('rotate-overlay');
+    const rotateStatus = document.getElementById('rotate-overlay-status');
+    const isPortraitBlocked = () =>
+      GAME_CONFIG.isMobile && rotateOverlay !== null && !rotateOverlay.hidden;
+
     const pauseOnBackground = () => {
       this.soundSystem.setSuspended(true);
       if (
@@ -1290,38 +1295,47 @@ export class GameScene extends Phaser.Scene {
       }
     };
 
-    const onVisibilityChange = () => {
-      if (document.hidden) {
+    const onPortraitChange = (portraitBlocked: boolean) => {
+      if (portraitBlocked) {
         pauseOnBackground();
-      } else {
+        if (rotateStatus) {
+          rotateStatus.textContent =
+            this.isGameStarted && !this.isGameOver
+              ? 'БОЕВОЕ ДЕЖУРСТВО НА ПАУЗЕ'
+              : 'ОЖИДАНИЕ ГОРИЗОНТАЛЬНОГО ПОЛОЖЕНИЯ';
+        }
+      } else if (!document.hidden) {
         this.soundSystem.setSuspended(false);
       }
     };
 
-    const onWindowBlur = () => {
-      pauseOnBackground();
-    };
-
-    const onWindowFocus = () => {
-      if (!document.hidden) {
+    const resumeAudioIfReady = () => {
+      if (!document.hidden && !isPortraitBlocked()) {
         this.soundSystem.setSuspended(false);
       }
+    };
+
+    const onVisibilityChange = () => {
+      if (document.hidden) pauseOnBackground();
+      else resumeAudioIfReady();
     };
 
     const canvas = this.game?.canvas;
-    const onContextMenu = (e: MouseEvent) => {
-      e.preventDefault();
-    };
+    const onContextMenu = (e: MouseEvent) => e.preventDefault();
+
+    onPortraitChange(isPortraitBlocked());
 
     document.addEventListener('visibilitychange', onVisibilityChange);
-    window.addEventListener('blur', onWindowBlur);
-    window.addEventListener('focus', onWindowFocus);
+    window.addEventListener('blur', pauseOnBackground);
+    window.addEventListener('focus', resumeAudioIfReady);
+    this.game.events.on('portrait-change', onPortraitChange);
     canvas?.addEventListener('contextmenu', onContextMenu);
 
     const cleanup = () => {
       document.removeEventListener('visibilitychange', onVisibilityChange);
-      window.removeEventListener('blur', onWindowBlur);
-      window.removeEventListener('focus', onWindowFocus);
+      window.removeEventListener('blur', pauseOnBackground);
+      window.removeEventListener('focus', resumeAudioIfReady);
+      this.game.events.off('portrait-change', onPortraitChange);
       canvas?.removeEventListener('contextmenu', onContextMenu);
     };
 
