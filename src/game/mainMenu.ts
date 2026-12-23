@@ -5,7 +5,7 @@ import { GAME_CONFIG } from './gameConfig';
  * Конфигурация стартовых 0–3 секунд главного меню (живой дежурный радар и отклик приборов)
  */
 const MENU_STANDBY_CONFIG = {
-  sectorTagText: 'СЕКТОР «РУБЕЖ»',
+  sectorTagText: 'РАДИОЛОКАЦИОННАЯ СТАНЦИЯ 1РЛ-134',
   stencilDefaultText:
     'ПОСТ ВКО-44 // АППАРАТНАЯ СТОЙКА 1РЛ-134 // СТАНЦИЯ ОБНАРУЖЕНИЯ «ОБЗОР» // ГОСТ 14254-80',
   stencilEasterText:
@@ -965,7 +965,7 @@ export function createMainMenu(
     titlePlaque.strokePath();
   }
 
-  const sectorTag = scene.add.text(0, -21, MENU_STANDBY_CONFIG.sectorTagText, {
+  const sectorTag = scene.add.text(0, -15, MENU_STANDBY_CONFIG.sectorTagText, {
     ...menuTextStyle,
     fontSize: '11px',
     color: '#f59e0b',
@@ -973,23 +973,15 @@ export function createMainMenu(
     letterSpacing: 2,
   }).setOrigin(0.5);
 
-  const mainTitleText = scene.add.text(0, 0, 'РАДИОЛОКАЦИОННЫЙ ПОСТ «ОБЗОР»', {
+  const mainTitleText = scene.add.text(0, 10, 'ПОСТ «ОБЗОР»', {
     ...menuTextStyle,
-    fontSize: '18px',
+    fontSize: '21px',
     color: '#f8fafc',
     fontStyle: 'bold',
-    letterSpacing: 2.5,
+    letterSpacing: 3.5,
   }).setOrigin(0.5);
 
-  const titleSubText = scene.add.text(0, 21, 'ТЕРМИНАЛ БОЕВОГО УПРАВЛЕНИЯ ПВО • РЕЖИМ ОЖИДАНИЯ', {
-    ...menuTextStyle,
-    fontSize: '10px',
-    color: '#64748b',
-    fontStyle: 'bold',
-    letterSpacing: 1,
-  }).setOrigin(0.5);
-
-  titleContainer.add([titlePlaque, sectorTag, mainTitleText, titleSubText]);
+  titleContainer.add([titlePlaque, sectorTag, mainTitleText]);
 
   // Б. Контейнеры клавиш управления (Вариант А)
   interface IndicatorButton {

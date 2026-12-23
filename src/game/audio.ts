@@ -1,4 +1,9 @@
 import type { TargetType } from './gameConfig';
+import {
+  readStorageItem,
+  saveCloudSoundMuted,
+  writeStorageItem,
+} from '../platform/yandex';
 
 /**
  * Звуковая подсистема радара на базе Web Audio API.
@@ -37,20 +42,21 @@ const SOUND_MUTE_STORAGE_KEY = 'radar_post_sound_muted';
 
 function loadMutedPreference(): boolean {
   if (typeof window === 'undefined') return false;
-  try {
-    return window.localStorage.getItem(SOUND_MUTE_STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
+  return readStorageItem(SOUND_MUTE_STORAGE_KEY) === '1';
 }
 
 function saveMutedPreference(muted: boolean): void {
   if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(SOUND_MUTE_STORAGE_KEY, muted ? '1' : '0');
-  } catch {
-    // Игнорируем ошибку в изолированных iframe / приватном режиме браузера
-  }
+  writeStorageItem(SOUND_MUTE_STORAGE_KEY, muted ? '1' : '0');
+  saveCloudSoundMuted(muted);
+}
+
+/**
+ * Применение облачной настройки звука до инициализации звуковой системы
+ */
+export function hydrateMutedPreference(muted: boolean): void {
+  if (typeof window === 'undefined') return;
+  writeStorageItem(SOUND_MUTE_STORAGE_KEY, muted ? '1' : '0');
 }
 
 /**

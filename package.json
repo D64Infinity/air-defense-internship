@@ -9,7 +9,9 @@
   "scripts": {
     "dev": "vite --host 0.0.0.0",
     "build": "tsc --noEmit && vite build",
+    "build:yandex": "tsc --noEmit && vite build --mode yandex",
     "preview": "vite preview --host 0.0.0.0",
+    "preview:yandex": "vite preview --outDir dist-yandex --host 0.0.0.0",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

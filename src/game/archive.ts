@@ -2,6 +2,13 @@
  * Локальный реестр боевых дежурств (Топ-5 + последняя завершённая смена)
  */
 
+import {
+  readStorageItem,
+  removeStorageItem,
+  saveCloudArchive,
+  writeStorageItem,
+} from '../platform/yandex';
+
 const ARCHIVE_STORAGE_KEY = 'radar_station_archive_v1';
 const LEGACY_RECORD_KEY = 'radar_station_record';
 export const MAX_ARCHIVE_ENTRIES = 5;
@@ -35,14 +42,10 @@ function createEmptyArchive(): DutyArchiveData {
 }
 
 function readLegacyBestScore(): number {
-  try {
-    const raw = localStorage.getItem(LEGACY_RECORD_KEY);
-    if (!raw) return 0;
-    const parsed = parseInt(raw, 10);
-    return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-  } catch {
-    return 0;
-  }
+  const raw = readStorageItem(LEGACY_RECORD_KEY);
+  if (!raw) return 0;
+  const parsed = parseInt(raw, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
 }
 
 function normalizeRecord(raw: unknown): DutyShiftRecord | null {
@@ -77,65 +80,106 @@ function sortTopShifts(a: DutyShiftRecord, b: DutyShiftRecord): number {
 }
 
 function saveDutyArchive(data: DutyArchiveData): void {
-  try {
-    localStorage.setItem(ARCHIVE_STORAGE_KEY, JSON.stringify(data));
-    if (data.bestScore > 0) {
-      localStorage.setItem(LEGACY_RECORD_KEY, data.bestScore.toString());
-    }
-  } catch {
-    // Игнорируем ограничения квоты/приватного режима браузера
+  writeStorageItem(ARCHIVE_STORAGE_KEY, JSON.stringify(data));
+  if (data.bestScore > 0) {
+    writeStorageItem(LEGACY_RECORD_KEY, data.bestScore.toString());
   }
 }
 
+function parseDutyArchive(raw: unknown, legacyBest: number): DutyArchiveData {
+  if (!raw || typeof raw !== 'object') {
+    return {
+      ...createEmptyArchive(),
+      bestScore: legacyBest,
+    };
+  }
+  const parsed = raw as Partial<DutyArchiveData>;
+  const topShifts = Array.isArray(parsed.topShifts)
+    ? parsed.topShifts
+        .map(normalizeRecord)
+        .filter((item): item is DutyShiftRecord => item !== null && item.score > 0)
+        .sort(sortTopShifts)
+        .slice(0, MAX_ARCHIVE_ENTRIES)
+    : [];
+  const lastShift = normalizeRecord(parsed.lastShift);
+  const totalShifts =
+    typeof parsed.totalShifts === 'number' && parsed.totalShifts >= 0
+      ? Math.round(parsed.totalShifts)
+      : topShifts.length;
+  const storedBest =
+    typeof parsed.bestScore === 'number' && parsed.bestScore >= 0
+      ? Math.round(parsed.bestScore)
+      : 0;
+  const topBest = topShifts[0]?.score ?? 0;
+  const bestWave =
+    typeof parsed.bestWave === 'number' && parsed.bestWave >= 0
+      ? Math.round(parsed.bestWave)
+      : topShifts.reduce((max, item) => Math.max(max, item.wave), 0);
+
+  return {
+    totalShifts,
+    bestScore: Math.max(legacyBest, storedBest, topBest),
+    bestWave,
+    topShifts,
+    lastShift,
+  };
+}
+
 /**
- * Загрузка архива дежурств из localStorage (с миграцией старого рекорда)
+ * Загрузка архива дежурств из хранилища (с миграцией старого рекорда)
  */
 export function loadDutyArchive(): DutyArchiveData {
   const legacyBest = readLegacyBestScore();
   try {
-    const raw = localStorage.getItem(ARCHIVE_STORAGE_KEY);
+    const raw = readStorageItem(ARCHIVE_STORAGE_KEY);
     if (!raw) {
       return {
         ...createEmptyArchive(),
         bestScore: legacyBest,
       };
     }
-    const parsed = JSON.parse(raw) as Partial<DutyArchiveData>;
-    const topShifts = Array.isArray(parsed.topShifts)
-      ? parsed.topShifts
-          .map(normalizeRecord)
-          .filter((item): item is DutyShiftRecord => item !== null && item.score > 0)
-          .sort(sortTopShifts)
-          .slice(0, MAX_ARCHIVE_ENTRIES)
-      : [];
-    const lastShift = normalizeRecord(parsed.lastShift);
-    const totalShifts =
-      typeof parsed.totalShifts === 'number' && parsed.totalShifts >= 0
-        ? Math.round(parsed.totalShifts)
-        : topShifts.length;
-    const storedBest =
-      typeof parsed.bestScore === 'number' && parsed.bestScore >= 0
-        ? Math.round(parsed.bestScore)
-        : 0;
-    const topBest = topShifts[0]?.score ?? 0;
-    const bestWave =
-      typeof parsed.bestWave === 'number' && parsed.bestWave >= 0
-        ? Math.round(parsed.bestWave)
-        : topShifts.reduce((max, item) => Math.max(max, item.wave), 0);
-
-    return {
-      totalShifts,
-      bestScore: Math.max(legacyBest, storedBest, topBest),
-      bestWave,
-      topShifts,
-      lastShift,
-    };
+    return parseDutyArchive(JSON.parse(raw), legacyBest);
   } catch {
     return {
       ...createEmptyArchive(),
       bestScore: legacyBest,
     };
   }
+}
+
+/**
+ * Объединение облачного архива Яндекс Игр с локальным без потери прогресса
+ */
+export function mergeCloudDutyArchive(cloudRaw: unknown): DutyArchiveData {
+  const local = loadDutyArchive();
+  const cloud = parseDutyArchive(cloudRaw, 0);
+
+  const uniqueTop = new Map<string, DutyShiftRecord>();
+  for (const item of [...local.topShifts, ...cloud.topShifts]) {
+    uniqueTop.set(item.id, item);
+  }
+  const topShifts = Array.from(uniqueTop.values())
+    .sort(sortTopShifts)
+    .slice(0, MAX_ARCHIVE_ENTRIES);
+
+  let lastShift = local.lastShift;
+  if (cloud.lastShift && (!lastShift || cloud.lastShift.playedAt > lastShift.playedAt)) {
+    lastShift = cloud.lastShift;
+  }
+
+  const merged: DutyArchiveData = {
+    totalShifts: Math.max(local.totalShifts, cloud.totalShifts),
+    bestScore: Math.max(local.bestScore, cloud.bestScore, topShifts[0]?.score ?? 0),
+    bestWave: Math.max(local.bestWave, cloud.bestWave),
+    topShifts,
+    lastShift,
+  };
+
+  saveDutyArchive(merged);
+  if (merged.bestScore > cloud.bestScore || merged.totalShifts > cloud.totalShifts) {
+    saveCloudArchive(merged);
+  }
+  return merged;
 }
 
 /**
@@ -170,6 +214,7 @@ export function recordDutyShift(
   };
 
   saveDutyArchive(nextData);
+  saveCloudArchive(nextData);
   return nextData;
 }
 
@@ -178,12 +223,9 @@ export function recordDutyShift(
  */
 export function clearDutyArchive(): DutyArchiveData {
   const empty = createEmptyArchive();
-  try {
-    localStorage.removeItem(ARCHIVE_STORAGE_KEY);
-    localStorage.removeItem(LEGACY_RECORD_KEY);
-  } catch {
-    // Игнорируем ограничения квоты/приватного режима браузера
-  }
+  removeStorageItem(ARCHIVE_STORAGE_KEY);
+  removeStorageItem(LEGACY_RECORD_KEY);
+  saveCloudArchive(empty);
   return empty;
 }
 

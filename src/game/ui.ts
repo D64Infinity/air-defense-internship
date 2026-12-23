@@ -674,7 +674,7 @@ export function createBriefingOverlay(
   const title = scene.add.text(
     cx,
     cy - 210,
-    '[ БОЕВОЙ ИНСТРУКТАЖ: СЕКТОР «РУБЕЖ» ]',
+    '[ БОЕВОЙ ИНСТРУКТАЖ: ПОСТ «ОБЗОР» ]',
     {
       ...briefingTextStyle,
       fontSize: '18px',

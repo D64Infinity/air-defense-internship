@@ -1,6 +1,11 @@
 import Phaser from 'phaser';
 import { track } from '../analytics';
 import {
+  setGameplayActive,
+  signalLoadingReady,
+  subscribeExternalPause,
+} from '../platform/yandex';
+import {
   GAME_CONFIG,
   type DecisionChoice,
   type GameTarget,
@@ -123,6 +128,7 @@ export class GameScene extends Phaser.Scene {
   private stats: StatsTracker = createStatsTracker();
   private soundSystem: SoundSystem = createSoundSystem();
   private isPaused = false;
+  private isExternalPaused = false;
   private isGameStarted = false;
   private isClosingBriefing = false;
 
@@ -437,9 +443,12 @@ export class GameScene extends Phaser.Scene {
     }
 
     this.setupBrowserLifecycleHooks();
+    this.syncGameplayState();
+    signalLoadingReady();
   }
 
   update(_time: number, delta: number): void {
+    if (this.isExternalPaused) return;
     const dt = Math.min(delta / 1000, 0.1);
 
     if (!this.isGameStarted) {
@@ -863,6 +872,7 @@ export class GameScene extends Phaser.Scene {
     this.updateScoreBoard();
     this.drawHealthBar();
     this.syncAbilityWidget();
+    this.syncGameplayState();
   }
 
   private resetWaveMetrics(): void {
@@ -979,6 +989,7 @@ export class GameScene extends Phaser.Scene {
       this.showWaveBanner(this.pendingWaveBanner.text, this.pendingWaveBanner.mod);
       this.pendingWaveBanner = null;
     }
+    this.syncGameplayState();
   }
 
   private updateDefenseDome(): void {
@@ -1209,6 +1220,7 @@ export class GameScene extends Phaser.Scene {
     });
     this.pauseOverlay.hide();
     this.briefingOverlay.show(this.isGameStarted ? false : 'menu');
+    this.syncGameplayState();
   }
 
   /**
@@ -1231,6 +1243,7 @@ export class GameScene extends Phaser.Scene {
     } else {
       this.isPaused = false;
       this.pauseOverlay.hide();
+      this.syncGameplayState();
     }
   }
 
@@ -1248,6 +1261,17 @@ export class GameScene extends Phaser.Scene {
     this.hud.showWaveBanner(text, waveRule);
   }
 
+  private syncGameplayState(): void {
+    const active =
+      this.isGameStarted &&
+      !this.isGameOver &&
+      !this.isPaused &&
+      !this.isExternalPaused &&
+      !this.briefingOverlay?.isVisible() &&
+      !this.abilityDraftOverlay?.isVisible;
+    setGameplayActive(active);
+  }
+
   /**
    * Переключение паузы (безопасный тогл без накопления состояния)
    */
@@ -1255,9 +1279,14 @@ export class GameScene extends Phaser.Scene {
     if (this.isGameOver || !this.isGameStarted) return;
     this.isPaused = !this.isPaused;
     this.pauseOverlay.setVisible(this.isPaused);
-    if (!this.isPaused && (typeof document === 'undefined' || !document.hidden)) {
+    if (
+      !this.isPaused &&
+      !this.isExternalPaused &&
+      (typeof document === 'undefined' || !document.hidden)
+    ) {
       this.soundSystem.setSuspended(false);
     }
+    this.syncGameplayState();
   }
 
   /**
@@ -1304,13 +1333,13 @@ export class GameScene extends Phaser.Scene {
               ? 'БОЕВОЕ ДЕЖУРСТВО НА ПАУЗЕ'
               : 'ОЖИДАНИЕ ГОРИЗОНТАЛЬНОГО ПОЛОЖЕНИЯ';
         }
-      } else if (!document.hidden) {
+      } else if (!document.hidden && !this.isExternalPaused) {
         this.soundSystem.setSuspended(false);
       }
     };
 
     const resumeAudioIfReady = () => {
-      if (!document.hidden && !isPortraitBlocked()) {
+      if (!document.hidden && !isPortraitBlocked() && !this.isExternalPaused) {
         this.soundSystem.setSuspended(false);
       }
     };
@@ -1318,6 +1347,18 @@ export class GameScene extends Phaser.Scene {
     const onVisibilityChange = () => {
       if (document.hidden) pauseOnBackground();
       else resumeAudioIfReady();
+    };
+
+    const onExternalPause = () => {
+      this.isExternalPaused = true;
+      pauseOnBackground();
+      this.syncGameplayState();
+    };
+
+    const onExternalResume = () => {
+      this.isExternalPaused = false;
+      resumeAudioIfReady();
+      this.syncGameplayState();
     };
 
     const canvas = this.game?.canvas;
@@ -1329,6 +1370,10 @@ export class GameScene extends Phaser.Scene {
     window.addEventListener('blur', pauseOnBackground);
     window.addEventListener('focus', resumeAudioIfReady);
     this.game.events.on('portrait-change', onPortraitChange);
+    const unsubscribeExternalPause = subscribeExternalPause(
+      onExternalPause,
+      onExternalResume,
+    );
     canvas?.addEventListener('contextmenu', onContextMenu);
 
     const cleanup = () => {
@@ -1336,6 +1381,7 @@ export class GameScene extends Phaser.Scene {
       window.removeEventListener('blur', pauseOnBackground);
       window.removeEventListener('focus', resumeAudioIfReady);
       this.game.events.off('portrait-change', onPortraitChange);
+      unsubscribeExternalPause();
       canvas?.removeEventListener('contextmenu', onContextMenu);
     };
 
@@ -1427,6 +1473,7 @@ export class GameScene extends Phaser.Scene {
       statsSnapshot,
     );
     this.barrageSalvo.reset();
+    this.syncGameplayState();
   }
 
   /**
@@ -1483,6 +1530,7 @@ export class GameScene extends Phaser.Scene {
     this.pauseOverlay.hide();
     this.briefingOverlay.hide();
     this.gameOverOverlay.hide();
+    this.syncGameplayState();
     this.scene.restart({ autoStartCombat });
   }
 
@@ -2647,6 +2695,7 @@ export class GameScene extends Phaser.Scene {
           this.showWaveBanner(lines.join('\n'), activeMod);
         }
       }
+      this.syncGameplayState();
     }
   }
 }
