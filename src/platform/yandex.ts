@@ -58,6 +58,8 @@ export interface PlatformInitCallbacks {
 const CLOUD_KEY_ARCHIVE = 'archive';
 const CLOUD_KEY_SOUND_MUTED = 'soundMuted';
 const CLOUD_FLUSH_DEBOUNCE_MS = 1000;
+const SDK_INIT_TIMEOUT_MS = 3500;
+const SDK_CALL_TIMEOUT_MS = 2500;
 
 export const isYandexBuild = import.meta.env.MODE === 'yandex';
 
@@ -65,11 +67,31 @@ let ysdk: YandexSdk | null = null;
 let safeStorage: YandexSafeStorage | null = null;
 let yandexPlayer: YandexPlayer | null = null;
 let platformLang: PlatformLanguage = 'ru';
+let loadingReadyRequested = false;
 let loadingReadySent = false;
+let desiredGameplayActive = false;
 let gameplayActive = false;
 
 let pendingCloudPatch: Record<string, unknown> = {};
 let cloudFlushTimer: number | undefined;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      reject(new Error(`Timeout after ${timeoutMs}ms: ${label}`));
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        window.clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        window.clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
 
 function getFallbackStorage(): Storage | null {
   if (typeof window === 'undefined') return null;
@@ -138,11 +160,15 @@ export async function initPlatform(
   if (!isYandexBuild || typeof window === 'undefined') return;
 
   const yaGames = window.YaGames;
-  if (!yaGames || typeof yaGames.init !== 'function') return;
+  if (!yaGames || typeof yaGames.init !== 'function') {
+    console.warn('[yandex-sdk] window.YaGames is unavailable');
+    return;
+  }
 
   try {
-    ysdk = await yaGames.init();
-  } catch {
+    ysdk = await withTimeout(yaGames.init(), SDK_INIT_TIMEOUT_MS, 'YaGames.init');
+  } catch (error) {
+    console.warn('[yandex-sdk] init failed:', error);
     return;
   }
 
@@ -153,8 +179,13 @@ export async function initPlatform(
 
   if (typeof ysdk.getStorage === 'function') {
     try {
-      safeStorage = await ysdk.getStorage();
-    } catch {
+      safeStorage = await withTimeout(
+        ysdk.getStorage(),
+        SDK_CALL_TIMEOUT_MS,
+        'ysdk.getStorage',
+      );
+    } catch (error) {
+      console.warn('[yandex-sdk] getStorage failed:', error);
       safeStorage = null;
     }
   }
@@ -162,20 +193,33 @@ export async function initPlatform(
   if (typeof ysdk.getPlayer === 'function') {
     try {
       // scopes: false — не показываем всплывающее окно авторизации при старте
-      yandexPlayer = await ysdk.getPlayer({ scopes: false });
-      const data = await yandexPlayer.getData([
-        CLOUD_KEY_ARCHIVE,
-        CLOUD_KEY_SOUND_MUTED,
-      ]);
+      yandexPlayer = await withTimeout(
+        ysdk.getPlayer({ scopes: false }),
+        SDK_CALL_TIMEOUT_MS,
+        'ysdk.getPlayer',
+      );
+      const data = await withTimeout(
+        yandexPlayer.getData([CLOUD_KEY_ARCHIVE, CLOUD_KEY_SOUND_MUTED]),
+        SDK_CALL_TIMEOUT_MS,
+        'player.getData',
+      );
       if (data && CLOUD_KEY_ARCHIVE in data) {
         callbacks.onCloudArchive?.(data[CLOUD_KEY_ARCHIVE]);
       }
       if (data && typeof data[CLOUD_KEY_SOUND_MUTED] === 'boolean') {
         callbacks.onCloudSoundMuted?.(data[CLOUD_KEY_SOUND_MUTED]);
       }
-    } catch {
+    } catch (error) {
+      console.warn('[yandex-sdk] player/cloud load failed:', error);
       yandexPlayer = null;
     }
+  }
+
+  if (loadingReadyRequested && !loadingReadySent) {
+    signalLoadingReady();
+  }
+  if (desiredGameplayActive !== gameplayActive) {
+    setGameplayActive(desiredGameplayActive);
   }
 }
 
@@ -216,23 +260,27 @@ export function saveCloudSoundMuted(muted: boolean): void {
 }
 
 export function signalLoadingReady(): void {
-  if (!isYandexBuild || loadingReadySent) return;
+  if (!isYandexBuild) return;
+  loadingReadyRequested = true;
+  if (loadingReadySent || !ysdk) return;
   loadingReadySent = true;
   try {
-    ysdk?.features?.LoadingAPI?.ready?.();
+    ysdk.features?.LoadingAPI?.ready?.();
   } catch {
     // Безопасно игнорируем сбои SDK
   }
 }
 
 export function setGameplayActive(active: boolean): void {
-  if (!isYandexBuild || gameplayActive === active) return;
+  if (!isYandexBuild) return;
+  desiredGameplayActive = active;
+  if (!ysdk || gameplayActive === active) return;
   gameplayActive = active;
   try {
     if (active) {
-      ysdk?.features?.GameplayAPI?.start?.();
+      ysdk.features?.GameplayAPI?.start?.();
     } else {
-      ysdk?.features?.GameplayAPI?.stop?.();
+      ysdk.features?.GameplayAPI?.stop?.();
     }
   } catch {
     // Безопасно игнорируем сбои SDK

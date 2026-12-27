@@ -42,7 +42,8 @@ export const GAME_CONFIG = {
   // Затухание вспышки цели
   blipFadeDuration: 2.5, // секунд до полного угасания метки (согласовано с периодом луча)
   blipRadius: 4, // размер точки цели
-  selectionHitRadius: 26, // радиус клика по цели на радаре
+  selectionHitRadius: 26, // радиус клика по цели на радаре (ПК)
+  mobileSelectionHitRadius: 38, // увеличенный радиус тапа пальцем на мобильных
 
   // Эффект люминофора и радиошума ЭЛТ (CRT Phosphor Noise)
   crtNoise: {

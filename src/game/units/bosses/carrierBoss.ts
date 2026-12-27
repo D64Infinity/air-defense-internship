@@ -41,7 +41,11 @@ export const CARRIER_BOSS_CONFIG = {
 
   // Залп крылатых ракет с пилонов (+ фланговая дуга и скрытая ловушка во 2-3 фазах)
   salvoCountP1: 2,
-  salvoSpreadRad: 0.25,
+  salvoSpreadRad: 0.28,
+  salvoOuterSpreadRad: 0.24, // разведение прямых ракет во 2-3 фазах
+  salvoFlankLaunchRad: 0.08, // стартовый угол фланговой ракеты
+  salvoDecoySpreadRad: 0.46, // разведение ловушки на чистый сектор (не слипается с ракетой)
+  salvoPylonOffsetPx: 14, // поперечный разнос точек пуска по крыльям
   salvoMissileSpeedMult: 0.94,
   flankOffsetRad: 0.48,
   flankManeuverDelaySec: 1.15,
@@ -186,14 +190,19 @@ export function createCarrierBoss(): BossUnitModule {
       GAME_CONFIG.radarX - bossTarget.x,
     );
 
+    const perpX = -Math.sin(toBase);
+    const perpY = Math.cos(toBase);
+    const pylon = CARRIER_BOSS_CONFIG.salvoPylonOffsetPx;
+
     if (armorPhase === 1) {
-      // Фаза 1: два прямых пуска веером
+      // Фаза 1: два прямых пуска веером с разных пилонов крыла
       const halfSpread = CARRIER_BOSS_CONFIG.salvoSpreadRad / 2;
       for (let i = 0; i < CARRIER_BOSS_CONFIG.salvoCountP1; i++) {
+        const side = i === 0 ? -1 : 1;
         const offset = -halfSpread + i * CARRIER_BOSS_CONFIG.salvoSpreadRad;
         ctx.spawnMissileFrom(
-          bossTarget.x,
-          bossTarget.y,
+          bossTarget.x + perpX * pylon * side,
+          bossTarget.y + perpY * pylon * side,
           toBase + offset,
           CARRIER_BOSS_CONFIG.salvoMissileSpeedMult,
         );
@@ -201,23 +210,24 @@ export function createCarrierBoss(): BossUnitModule {
       return;
     }
 
-    // Фазы 2 и 3: коварный строй — 2 прямые + 1 фланговая (дугой) + 1 скрытая ловушка
+    // Фазы 2 и 3: разведённый строй — 2 прямые + 1 фланговая (дугой) + 1 скрытая ловушка
+    const outerSpread = CARRIER_BOSS_CONFIG.salvoOuterSpreadRad;
     ctx.spawnMissileFrom(
-      bossTarget.x,
-      bossTarget.y,
-      toBase - 0.14,
+      bossTarget.x - perpX * pylon,
+      bossTarget.y - perpY * pylon,
+      toBase - outerSpread,
       CARRIER_BOSS_CONFIG.salvoMissileSpeedMult,
     );
     ctx.spawnMissileFrom(
-      bossTarget.x,
-      bossTarget.y,
-      toBase + 0.14,
+      bossTarget.x + perpX * pylon,
+      bossTarget.y + perpY * pylon,
+      toBase + outerSpread,
       CARRIER_BOSS_CONFIG.salvoMissileSpeedMult,
     );
     ctx.spawnMissileFrom(
-      bossTarget.x,
-      bossTarget.y,
-      toBase,
+      bossTarget.x + perpX * (pylon * 0.4) * orbitDir,
+      bossTarget.y + perpY * (pylon * 0.4) * orbitDir,
+      toBase + orbitDir * CARRIER_BOSS_CONFIG.salvoFlankLaunchRad,
       CARRIER_BOSS_CONFIG.salvoMissileSpeedMult,
       {
         maneuvering: true,
@@ -226,9 +236,9 @@ export function createCarrierBoss(): BossUnitModule {
       },
     );
     ctx.spawnDecoyFrom(
-      bossTarget.x,
-      bossTarget.y,
-      toBase - orbitDir * 0.18,
+      bossTarget.x - perpX * (pylon * 1.45) * orbitDir,
+      bossTarget.y - perpY * (pylon * 1.45) * orbitDir,
+      toBase - orbitDir * CARRIER_BOSS_CONFIG.salvoDecoySpreadRad,
       CARRIER_BOSS_CONFIG.disguisedDecoySpeed,
     );
   };

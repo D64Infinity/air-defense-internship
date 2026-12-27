@@ -340,6 +340,7 @@ export function createAbilityButtonWidget(
   ];
 
   hitArea.on('pointerover', () => {
+    if (GAME_CONFIG.isMobile) return;
     isHovered = true;
     tooltipContainer.setVisible(true);
     redraw(...latestArgs);
@@ -350,6 +351,10 @@ export function createAbilityButtonWidget(
     redraw(...latestArgs);
   });
   hitArea.on('pointerdown', () => {
+    if (GAME_CONFIG.isMobile) {
+      isHovered = false;
+      tooltipContainer.setVisible(false);
+    }
     if (canClick) {
       onActivate();
     }

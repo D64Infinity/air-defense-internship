@@ -54,7 +54,7 @@ import {
   createInterceptorManager,
   type InterceptorManager,
   getDistToBase,
-  findTargetNear,
+  findTargetsNear,
   updateTargetsSimulation,
   type TargetSimulationEvent,
   createSweeperDroneManager,
@@ -351,6 +351,10 @@ export class GameScene extends Phaser.Scene {
 
     setupGameInputs(this, {
       onSelectRadarTarget: (x, y) => {
+        const hitRadius = GAME_CONFIG.isMobile
+          ? GAME_CONFIG.mobileSelectionHitRadius
+          : GAME_CONFIG.selectionHitRadius;
+
         // Проверка клика по штурмовику ПМВ в тени рельефа
         if (
           this.terrainHugger.isActive &&
@@ -360,7 +364,7 @@ export class GameScene extends Phaser.Scene {
           const hugger = this.terrainHugger.activeTarget;
           if (
             hugger &&
-            Math.hypot(hugger.x - x, hugger.y - y) < GAME_CONFIG.selectionHitRadius * 1.6
+            Math.hypot(hugger.x - x, hugger.y - y) < hitRadius * 1.6
           ) {
             this.soundSystem.playDenyClick();
             this.showFeedback(
@@ -372,13 +376,26 @@ export class GameScene extends Phaser.Scene {
         }
 
         const activeMod = this.waveModifiers.current;
-        const found = findTargetNear(
+        const candidates = findTargetsNear(
           this.targets,
           x,
           y,
-          GAME_CONFIG.selectionHitRadius,
+          hitRadius,
           (t) => this.radarRender.getDisplayPosition(t, activeMod),
         );
+        // При повторном клике/тапе по плотной группе циклически переключаем выделение
+        let found: GameTarget | null = null;
+        if (candidates.length === 1) {
+          found = candidates[0];
+        } else if (candidates.length > 1) {
+          const currentIdx = this.selectedTarget
+            ? candidates.findIndex((t) => t.id === this.selectedTarget?.id)
+            : -1;
+          found =
+            currentIdx >= 0
+              ? candidates[(currentIdx + 1) % candidates.length]
+              : candidates[0];
+        }
         if (
           found &&
           !found.isJammer &&
@@ -1681,7 +1698,9 @@ export class GameScene extends Phaser.Scene {
       if (target.isBoss) {
         this.soundSystem.playDenyClick();
         this.showFeedback(
-          '[СУО] ОСОБАЯ УГРОЗА — ПРИМЕНИТЕ ПЕРЕХВАТ [2]!',
+          GAME_CONFIG.isMobile
+            ? '[СУО] ОСОБАЯ УГРОЗА — ПРИМЕНИТЕ ПЕРЕХВАТ!'
+            : '[СУО] ОСОБАЯ УГРОЗА — ПРИМЕНИТЕ ПЕРЕХВАТ [2]!',
           GAME_CONFIG.colors.text.warning,
         );
         return;

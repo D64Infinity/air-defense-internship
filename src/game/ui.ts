@@ -1945,7 +1945,14 @@ export function createHud(
     const menuBtn = scene.add.rectangle(btnX, btnY, btnW, btnH, 0x071b0f, 0.92);
     menuBtn.setStrokeStyle(1.5, 0x38bdf8, 0.85);
     menuBtn.setDepth(20);
-    menuBtn.setInteractive({ useHandCursor: true });
+    if (GAME_CONFIG.isMobile) {
+      menuBtn.setInteractive(
+        new Phaser.Geom.Rectangle(-12, -8, 136, 42),
+        Phaser.Geom.Rectangle.Contains,
+      );
+    } else {
+      menuBtn.setInteractive({ useHandCursor: true });
+    }
 
     const menuText = scene.add.text(
       btnX,
@@ -2005,7 +2012,14 @@ export function createHud(
 
     const soundBtn = scene.add.rectangle(sBtnX, sBtnY, sBtnW, sBtnH, 0x071b0f, 0.92);
     soundBtn.setDepth(20);
-    soundBtn.setInteractive({ useHandCursor: true });
+    if (GAME_CONFIG.isMobile) {
+      soundBtn.setInteractive(
+        new Phaser.Geom.Rectangle(-12, -3, 136, 40),
+        Phaser.Geom.Rectangle.Contains,
+      );
+    } else {
+      soundBtn.setInteractive({ useHandCursor: true });
+    }
 
     const soundText = scene.add.text(sBtnX, sBtnY, '', {
       fontFamily: '"Cascadia Mono", Consolas, monospace',
@@ -2541,11 +2555,12 @@ export function createHud(
     };
   }
 
-  const startY = 306;
+  const startY = GAME_CONFIG.isMobile ? 299 : 306;
   const btnX = panelX + 16;
   const btnW = panelW - 32;
-  const btnH = 30;
-  const gap = 7;
+  const btnH = GAME_CONFIG.isMobile ? 35 : 30;
+  const gap = GAME_CONFIG.isMobile ? 4 : 7;
+  const supplyBtnW = Math.floor((btnW - gap) / 2);
 
   const formatHudBtnLabel = (hotkey: string, label: string): string =>
     GAME_CONFIG.isMobile ? label : `[${hotkey}] ${label}`;
@@ -2590,7 +2605,7 @@ export function createHud(
     buyMissile: createSupplyButton(
       btnX,
       startY + (btnH + gap) * 4,
-      128,
+      supplyBtnW,
       btnH,
       '5',
       'icon_hud_missile',
@@ -2599,9 +2614,9 @@ export function createHud(
       () => callbacks.onBuyMissile(),
     ),
     buyScan: createSupplyButton(
-      btnX + 128 + gap,
+      btnX + supplyBtnW + gap,
       startY + (btnH + gap) * 4,
-      128,
+      supplyBtnW,
       btnH,
       '6',
       'icon_hud_scan',

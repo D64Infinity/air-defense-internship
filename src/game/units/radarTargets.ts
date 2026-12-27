@@ -11,15 +11,17 @@ export function getDistToBase(x: number, y: number): number {
 /**
  * Поиск ближайшей цели к координатам курсора в радиусе захвата
  */
-export function findTargetNear(
+/**
+ * Возвращает все видимые цели в радиусе попадания, отсортированные от ближайшей к дальней
+ */
+export function findTargetsNear(
   targets: GameTarget[],
   x: number,
   y: number,
-  minDist: number = GAME_CONFIG.selectionHitRadius,
+  maxDist: number = GAME_CONFIG.selectionHitRadius,
   getPos?: (target: GameTarget) => { x: number; y: number },
-): GameTarget | null {
-  let closest: GameTarget | null = null;
-  let minD = minDist;
+): GameTarget[] {
+  const matches: Array<{ target: GameTarget; dist: number }> = [];
 
   for (const target of targets) {
     // Цели в тени рельефа не могут быть выбраны курсором до выхода из тени
@@ -28,13 +30,24 @@ export function findTargetNear(
     if (target.alpha > 0.04) {
       const pos = getPos ? getPos(target) : target;
       const d = Math.hypot(pos.x - x, pos.y - y);
-      if (d < minD) {
-        minD = d;
-        closest = target;
+      if (d < maxDist) {
+        matches.push({ target, dist: d });
       }
     }
   }
-  return closest;
+
+  matches.sort((a, b) => a.dist - b.dist);
+  return matches.map((entry) => entry.target);
+}
+
+export function findTargetNear(
+  targets: GameTarget[],
+  x: number,
+  y: number,
+  minDist: number = GAME_CONFIG.selectionHitRadius,
+  getPos?: (target: GameTarget) => { x: number; y: number },
+): GameTarget | null {
+  return findTargetsNear(targets, x, y, minDist, getPos)[0] ?? null;
 }
 
 /**

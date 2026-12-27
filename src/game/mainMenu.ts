@@ -125,13 +125,10 @@ export function createMainMenu(
     const summary = callbacks.getArchiveSummary
       ? callbacks.getArchiveSummary()
       : { totalShifts: 0, highScore: callbacks.getHighScore() };
-    if (summary.totalShifts > 0) {
-      return `ЗАПИСЕЙ: ${summary.totalShifts} • ЛУЧШИЙ СЧЁТ: ${summary.highScore} ОЧК`;
-    }
     if (summary.highScore > 0) {
-      return `ЛУЧШИЙ РЕКОРД СТАНЦИИ: ${summary.highScore} ОЧК`;
+      return `РЕКОРД: ${summary.highScore}`;
     }
-    return 'АРХИВ ПУСТ • НЕТ ДАННЫХ ДЕЖУРСТВ';
+    return '';
   };
 
   const container = scene.add.container(0, 0);
@@ -1000,23 +997,23 @@ export function createMainMenu(
   const buttonsData: IndicatorButton[] = [
     {
       hotkey: '1',
-      label: formatMenuLabel('1', 'ЗАСТУПИТЬ НА ДЕЖУРСТВО'),
-      sublabel: 'ПУСК КОМПЛЕКСА РЛС • СТАРТ БОЕВОЙ СМЕНЫ',
+      label: formatMenuLabel('1', 'НА ДЕЖУРСТВО'),
+      sublabel: '',
       colorHex: 0x22c55e,
       colorText: '#4ade80',
       action: () => triggerStart(),
     },
     {
       hotkey: '2',
-      label: formatMenuLabel('2', 'БОЕВОЙ РЕГЛАМЕНТ'),
-      sublabel: 'ИНСТРУКЦИЯ ОПЕРАТОРА • ТАКТИЧЕСКИЕ ПРАВИЛА',
+      label: formatMenuLabel('2', 'ИНСТРУКТАЖ'),
+      sublabel: '',
       colorHex: 0xf59e0b,
       colorText: '#fbbf24',
       action: () => callbacks.onOpenBriefing(),
     },
     {
       hotkey: '3',
-      label: formatMenuLabel('3', 'АРХИВ ДЕЖУРСТВ'),
+      label: formatMenuLabel('3', 'РЕКОРДЫ'),
       sublabel: formatArchiveSummaryLabel(),
       colorHex: 0x0ea5e9,
       colorText: '#38bdf8',
@@ -1024,8 +1021,8 @@ export function createMainMenu(
     },
     {
       hotkey: '4',
-      label: formatMenuLabel('4', 'ЗВУКОВОЙ ТРАКТ: [ВКЛ]'),
-      sublabel: 'ТУМБЛЕР АКУСТИЧЕСКОГО КОНТРОЛЯ СВЯЗИ',
+      label: formatMenuLabel('4', 'ЗВУК: ВКЛ'),
+      sublabel: '',
       colorHex: 0xa855f7,
       colorText: '#c084fc',
       action: () => {
@@ -1036,12 +1033,13 @@ export function createMainMenu(
   ];
 
   const btnW = 420;
-  const btnH = 58;
-  const startBtnY = menuCenterY - 102; // 178: центрирует группу кнопок ровно по menuCenterY (280)
-  const btnGap = 68;
+  const btnH = 50;
+  const startBtnY = menuCenterY - 93; // центрирует группу кнопок ровно по menuCenterY (280)
+  const btnGap = 62;
 
   const btnContainers: Phaser.GameObjects.Container[] = [];
   let soundBtnLabelRef: Phaser.GameObjects.Text | null = null;
+  let recordMainLabelRef: Phaser.GameObjects.Text | null = null;
   let recordSubLabelRef: Phaser.GameObjects.Text | null = null;
   let primaryBtnRedraw: ((isHovered: boolean, isPressed: boolean, isIgnited?: boolean) => void) | null = null;
   let primaryBtnLabelRef: Phaser.GameObjects.Text | null = null;
@@ -1125,7 +1123,7 @@ export function createMainMenu(
       soundBtnLabelRef.setText(
         formatMenuLabel(
           '4',
-          isEnabled ? 'ЗВУКОВОЙ ТРАКТ: [ВКЛ]' : 'ЗВУКОВОЙ ТРАКТ: [ОТКЛ]',
+          isEnabled ? 'ЗВУК: ВКЛ' : 'ЗВУК: ВЫКЛ',
         ),
       );
     }
@@ -1247,9 +1245,10 @@ export function createMainMenu(
 
     drawButton(false, false);
 
-    const mainLabel = scene.add.text(0, -9, btn.label, {
+    const hasSublabel = btn.sublabel.length > 0;
+    const mainLabel = scene.add.text(0, hasSublabel ? -8 : 0, btn.label, {
       ...menuTextStyle,
-      fontSize: '14px',
+      fontSize: '15px',
       color: isPrimary ? '#ecfdf5' : '#f8fafc',
       fontStyle: 'bold',
       letterSpacing: 1.5,
@@ -1266,8 +1265,10 @@ export function createMainMenu(
       fontStyle: 'bold',
       letterSpacing: 1,
     }).setOrigin(0.5);
+    subLabel.setVisible(hasSublabel);
 
     if (btn.hotkey === '3') {
+      recordMainLabelRef = mainLabel;
       recordSubLabelRef = subLabel;
     }
 
@@ -1806,8 +1807,14 @@ export function createMainMenu(
   };
 
   const refreshArchiveLabel = () => {
+    const label = formatArchiveSummaryLabel();
+    const hasSub = label.length > 0;
     if (recordSubLabelRef) {
-      recordSubLabelRef.setText(formatArchiveSummaryLabel());
+      recordSubLabelRef.setText(label);
+      recordSubLabelRef.setVisible(hasSub);
+    }
+    if (recordMainLabelRef) {
+      recordMainLabelRef.setY(hasSub ? -8 : 0);
     }
   };
 
