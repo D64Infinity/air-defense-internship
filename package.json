@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@vkontakte/vk-bridge": "^3.1.0",
     "phaser": "4.2.1"
   },
   "devDependencies": {

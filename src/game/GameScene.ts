@@ -5,6 +5,7 @@ import {
   signalLoadingReady,
   subscribeExternalPause,
 } from '../platform/yandex';
+import { subscribeVkPause } from '../platform/vk';
 import {
   GAME_CONFIG,
   type DecisionChoice,
@@ -1391,6 +1392,10 @@ export class GameScene extends Phaser.Scene {
       onExternalPause,
       onExternalResume,
     );
+    const unsubscribeVkPause = subscribeVkPause(
+      onExternalPause,
+      onExternalResume,
+    );
     canvas?.addEventListener('contextmenu', onContextMenu);
 
     const cleanup = () => {
@@ -1399,6 +1404,7 @@ export class GameScene extends Phaser.Scene {
       window.removeEventListener('focus', resumeAudioIfReady);
       this.game.events.off('portrait-change', onPortraitChange);
       unsubscribeExternalPause();
+      unsubscribeVkPause();
       canvas?.removeEventListener('contextmenu', onContextMenu);
     };
 
